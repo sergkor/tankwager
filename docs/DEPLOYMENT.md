@@ -69,14 +69,14 @@ These commands are for Debian or Ubuntu. Run them as your own user, not as `root
 
    ```
    MYSQL_IP= 127.0.0.1:3306
+   MYSQL_DATABASE= tankwager_prod
    MYSQL_USER= tankwager
    MYSQL_PASSWORD= <from the MySQL section>
    ALLOWED_ORIGINS= https://tankwager.win
-   PROXY_API_KEY= placeholder
    GOOGLE_CLIENT_ID= <your client ID, or empty to hide Google login>
    ```
 
-4. Turn on production mode and build. Production mode uses the `tankwager_prod` database and restricts login cookies to HTTPS:
+4. Turn on production mode and build. Production mode requires a separate MySQL user, uses the `tankwager_prod` database unless `MYSQL_DATABASE` names another, and restricts login cookies to HTTPS:
 
    ```sh
    cd /opt/tankwager/server
@@ -86,7 +86,7 @@ These commands are for Debian or Ubuntu. Run them as your own user, not as `root
 
 ## MySQL database
 
-The game server works only with MySQL (tested with 8.4), not Microsoft SQL Server. It logs in as the user `tankwager`, which can only use the `tankwager_prod` database. In production the server refuses to start as `root`. MySQL runs in its own Docker container, separate from any other sites on the VPS.
+The game server works only with MySQL (tested with 8.4), not Microsoft SQL Server. It logs in as the user `tankwager`, which can only use the game's own database. In production the server refuses to start as `root`. MySQL runs in its own Docker container, separate from any other sites on the VPS.
 
 These commands are for Debian or Ubuntu. MySQL needs about 1 GB of free memory.
 
@@ -113,6 +113,8 @@ These commands are for Debian or Ubuntu. MySQL needs about 1 GB of free memory.
    sudo sed -i 's/^ *//' /etc/tankwager/mysql.env
    ```
 
+   To use another database name, change `MYSQL_DATABASE` in this file before step 3. Use only letters, digits and underscores.
+
    `root` is only for backups and maintenance. If you choose your own passwords, use only letters and digits. Other characters can break the connection address.
 
 3. Start MySQL. On the first start it creates the database and the `tankwager` user. It restarts by itself after a crash or reboot, and keeps its data in the `tankwager-mysql-data` volume:
@@ -128,14 +130,15 @@ These commands are for Debian or Ubuntu. MySQL needs about 1 GB of free memory.
 
    Keep `127.0.0.1:` in the port. Without it, Docker opens MySQL to the internet, even if the firewall blocks the port.
 
-4. Print the user and password lines and copy them into `/opt/tankwager/server/tokens.txt`, next to the address:
+4. Print the database, user and password lines and copy them into `/opt/tankwager/server/tokens.txt`, next to the address:
 
    ```sh
-   sudo sed -nE 's/^(MYSQL_USER|MYSQL_PASSWORD)=/\1= /p' /etc/tankwager/mysql.env
+   sudo sed -nE 's/^(MYSQL_DATABASE|MYSQL_USER|MYSQL_PASSWORD)=/\1= /p' /etc/tankwager/mysql.env
    ```
 
    ```
    MYSQL_IP= 127.0.0.1:3306
+   MYSQL_DATABASE= tankwager_prod
    MYSQL_USER= tankwager
    MYSQL_PASSWORD= <the password>
    ```
@@ -143,14 +146,14 @@ These commands are for Debian or Ubuntu. MySQL needs about 1 GB of free memory.
 5. The game server creates its own tables, so there is nothing to import. After [starting it](#run-it-with-systemd), check them:
 
    ```sh
-   sudo docker exec tankwager-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot -e "SHOW TABLES" tankwager_prod'
+   sudo docker exec tankwager-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot -e "SHOW TABLES" "$MYSQL_DATABASE"'
    ```
 
    Expected: `ACCOUNTS`, `SESSIONS` and `USERS`.
 
 ### Switching an existing database from root
 
-If MySQL was already set up with only `root`, add the user without losing data. This prints the two lines for `server/tokens.txt`:
+If MySQL was already set up with only `root`, add the user without losing data. If your database has another name, replace `tankwager_prod` below. This prints the two lines for `server/tokens.txt`:
 
 ```sh
 PASSWORD=$(openssl rand -hex 32)
@@ -175,7 +178,7 @@ dir=/var/backups/tankwager
 mkdir -p "$dir"
 file="$dir/$(date +%F).sql.gz"
 docker exec tankwager-mysql sh -c \
-  'MYSQL_PWD=$MYSQL_ROOT_PASSWORD exec mysqldump --single-transaction -uroot tankwager_prod' \
+  'MYSQL_PWD=$MYSQL_ROOT_PASSWORD exec mysqldump --single-transaction -uroot "$MYSQL_DATABASE"' \
   | gzip > "$file.tmp"
 mv "$file.tmp" "$file"
 find "$dir" -name '*.sql.gz' -mtime +14 -delete
@@ -194,7 +197,7 @@ To restore one, stop the game server first with `sudo systemctl stop tankwager`,
 
 ```sh
 sudo gunzip -c /var/backups/tankwager/<date>.sql.gz \
-  | sudo docker exec -i tankwager-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot tankwager_prod'
+  | sudo docker exec -i tankwager-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot "$MYSQL_DATABASE"'
 ```
 
 | Symptom | Fix |
@@ -203,6 +206,7 @@ sudo gunzip -c /var/backups/tankwager/<date>.sql.gz \
 | `Access denied for user 'tankwager'` | The user does not exist, or the password in `server/tokens.txt` differs from the one MySQL was first started with. |
 | `Set MYSQL_USER in tokens.txt to a MySQL user other than root.` | Add `MYSQL_USER= tankwager` to `server/tokens.txt`. |
 | `Unknown database 'tankwager_dev'` | The server was built with `PRODUCTION` set to `false`. |
+| `Access denied` for a database, or `Unknown database` | `MYSQL_DATABASE` in `server/tokens.txt` differs from the one MySQL was first started with. |
 
 ## Run it with systemd
 

@@ -79,7 +79,6 @@ cat > server/tokens.txt <<'EOF'
 MYSQL_IP= 127.0.0.1:3306
 MYSQL_PASSWORD= localdev
 ALLOWED_ORIGINS= http://localhost:3000,http://127.0.0.1:3000
-PROXY_API_KEY= placeholder
 GOOGLE_CLIENT_ID=
 EOF
 ```
@@ -88,7 +87,6 @@ EOF
 |---|---|
 | `MYSQL_IP`, `MYSQL_PASSWORD` | Must match the container above. `MYSQL_USER` is not needed locally, where it defaults to `root` |
 | `ALLOWED_ORIGINS` | Sites players may log in from, separated by commas |
-| `PROXY_API_KEY` | Must be present, but any text works locally |
 | `GOOGLE_CLIENT_ID` | Empty hides Google login. See [Google login](#google-login) to turn it on |
 
 Keep the `KEY= value` format, including the space after `=`. The file is gitignored; never commit real keys. No other file needs filling in: `server/script.json` is in the repository, and `.env` is not needed.

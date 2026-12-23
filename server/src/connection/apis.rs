@@ -4,8 +4,6 @@ use crate::{
         optional_setting,
         session,
     },
-    env,
-    error,
     game::entity::components::entity_identity::TankCategories,
     utils::config::PRODUCTION,
 };
@@ -22,19 +20,10 @@ use mysql::{
 use skillratings::glicko2::Glicko2Rating;
 use std::{
     cell::LazyCell,
-    collections::HashMap,
-    net::IpAddr,
-    sync::LazyLock,
     time::Instant,
 };
 use strum::EnumCount;
 use tokio::sync::OnceCell;
-
-/// Wraps around `reqwest::get` and logs to the console any errors.
-pub async fn safe_get(url: String) -> Result<String, Box<dyn std::error::Error>>
-{
-    Ok(reqwest::get(url).await?.text().await?)
-}
 
 /// DATABASE API ///
 #[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -88,11 +77,13 @@ fn database_url(settings: &str, production: bool) -> Result<String, &'static str
         return Err("Set MYSQL_USER in tokens.txt to a MySQL user other than root.");
     }
 
-    let database = if production {
+    let default_database = if production {
         "tankwager_prod"
     } else {
         "tankwager_dev"
     };
+    let database =
+        optional_setting(settings, "MYSQL_DATABASE").unwrap_or(default_database.to_string());
     Ok(format!("mysql://{user}:{password}@{address}/{database}"))
 }
 
@@ -296,75 +287,6 @@ impl DatabaseContext
     }
 }
 
-/// PROXY DETECTOR API ///
-pub struct ProxyDetector
-{
-    /// A hashmap caching all known IPs with their blacklist status.
-    pub ip_map: HashMap<IpAddr, bool>,
-}
-
-impl ProxyDetector
-{
-    pub fn new() -> Self
-    {
-        ProxyDetector {
-            ip_map: HashMap::new(),
-        }
-    }
-
-    pub async fn check_proxy(&mut self, ip: IpAddr) -> Result<bool, Box<dyn std::error::Error>>
-    {
-        if let Some(is_proxy) = self.ip_map.get(&ip) {
-            return Ok(*is_proxy);
-        }
-
-        let url = format!(
-            "http://proxycheck.io/v2/{}?key={}&vpn=1",
-            ip,
-            env!("PROXY_API_KEY")
-        );
-        let request = safe_get(url).await?;
-        let json: Result<serde_json::Value, serde_json::Error> = serde_json::from_str(&request);
-
-        if let Err(e) = json {
-            error!("Failed to parse JSON for IP: {}", ip);
-            error!("{}", e);
-            return Err("Failed to parse JSON for IP".into());
-        }
-
-        let json = json.unwrap();
-
-        if let Some(information) = json[ip.to_string()].as_object() {
-            if let Some(proxy) = information["proxy"].as_str() {
-                if proxy == "yes" {
-                    self.ip_map.insert(ip, true);
-                    return Ok(true);
-                }
-            } else {
-                error!("Failed to find proxy in JSON for IP: {}", ip);
-                return Err("Failed to find proxy in JSON for IP.".into());
-            }
-
-            if let Some(ip_type) = information["type"].as_str() {
-                if ip_type.to_lowercase() == "vpn" {
-                    self.ip_map.insert(ip, true);
-                    return Ok(true);
-                }
-            } else {
-                error!("Failed to find type in JSON for IP: {}", ip);
-                return Err("Failed to find type in JSON for IP.".into());
-            }
-        } else {
-            error!("Failed to find IP in JSON for IP: {}", ip);
-            return Err("Failed to find IP in JSON for IP.".into());
-        }
-
-        Ok(false)
-    }
-}
-
-pub static PROXY_DETECTOR: LazyLock<ProxyDetector> = LazyLock::new(ProxyDetector::new);
-
 #[cfg(test)]
 pub mod tests
 {
@@ -389,6 +311,21 @@ pub mod tests
             "mysql://root:abc@127.0.0.1:3306/tankwager_dev"
         );
         assert!(database_url("MYSQL_USER= tankwager\n", true).is_err());
+    }
+
+    #[test]
+    fn the_database_name_can_be_changed()
+    {
+        let settings = "MYSQL_IP= db:3306\nMYSQL_USER= game\nMYSQL_PASSWORD= abc\n";
+        let named = format!("{settings}MYSQL_DATABASE= my_game\n");
+        for production in [true, false] {
+            let url = database_url(&named, production).unwrap();
+            assert_eq!(url, "mysql://game:abc@db:3306/my_game");
+        }
+
+        let empty = format!("{settings}MYSQL_DATABASE= \n");
+        let url = database_url(&empty, true).unwrap();
+        assert_eq!(url, "mysql://game:abc@db:3306/tankwager_prod");
     }
     use crate::auth::random_hex;
     use std::sync::Once;

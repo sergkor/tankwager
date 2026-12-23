@@ -96,7 +96,6 @@ use crate::{
         apis::{
             DatabaseContext,
             LeaderboardEntry,
-            ProxyDetector,
             UserData,
         },
         packets::{

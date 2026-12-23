@@ -3,7 +3,7 @@ use std::{
     sync::LazyLock,
 };
 
-/// Set to `true` before deploying. Production expects Cloudflare headers and the `tankwager_prod` database.
+/// Set to `true` before deploying. Production expects Cloudflare headers and the `tankwager_prod` database, unless `MYSQL_DATABASE` is set.
 pub const PRODUCTION: bool = false;
 pub const BUILD_ID: u32 = 1123;
 
