@@ -16,7 +16,7 @@ Every push to `gh-pages` that changes the client runs `.github/workflows/pages.y
 1. In the repository on GitHub, open **Settings > Pages** and set **Source** to **GitHub Actions**.
 2. In **Settings > Environments > github-pages**, make sure `gh-pages` is an allowed deployment branch.
 3. In **Settings > Pages**, set **Custom domain** to `tankwager.win`.
-4. In Cloudflare, add these DNS records. Use **DNS only** (grey cloud) for the first two rows so GitHub can issue its certificate.
+4. In Cloudflare, add these DNS records, all set to **Proxied** (orange cloud). Players then get Cloudflare's certificate.
 
    | Type | Name | Value |
    |---|---|---|
@@ -24,13 +24,15 @@ Every push to `gh-pages` that changes the client runs `.github/workflows/pages.y
    | CNAME | `www` | `sergkor.github.io` |
    | A | `api` | The VPS address |
 
-5. When GitHub has issued the certificate, turn on **Enforce HTTPS**.
+5. In Cloudflare, under **SSL/TLS**:
+   - Set the encryption mode to **Full**. Do not use **Full (strict)** for the whole domain: GitHub cannot issue a certificate for a proxied domain, so the game page would stop working.
+   - In **Edge Certificates**, turn on **Always Use HTTPS**. Logging in does not work from an `http://` address.
 6. In the **Actions** tab, open the latest run and choose **Re-run all jobs** if it failed before Pages was turned on.
 
 ## Game server
 
 1. Set `PRODUCTION` to `true` in `server/src/utils/config.rs`. It selects the `tankwager_prod` database and restricts login cookies to HTTPS.
-2. Create the `tankwager_prod` database, with a strong password. MySQL must not be reachable from the internet.
+2. Set up the database, as described in [the next section](#mysql-database).
 3. Set these in `server/tokens.txt`, along with `MYSQL_IP`, `MYSQL_PASSWORD` and `PROXY_API_KEY`:
 
    ```
@@ -39,18 +41,213 @@ Every push to `gh-pages` that changes the client runs `.github/workflows/pages.y
    ```
 
 4. For Google login, add `https://tankwager.win` to the OAuth client's JavaScript origins. The server needs outbound access to `www.googleapis.com`.
-5. Run a reverse proxy on the same machine that serves `api.tankwager.win` over HTTPS and forwards to `127.0.0.1:8081`, including WebSocket upgrades. It must set `X-Real-IP` to the client address, replacing any value the client sent. For example, with [Caddy](https://caddyserver.com), which also gets the certificate:
+5. Set up the nginx proxy, as described in [nginx proxy](#nginx-proxy).
+6. Open port 443 and block 8081 in the firewall, because the server listens on all interfaces.
+
+## MySQL database
+
+The game server works only with MySQL (tested with 8.4), not Microsoft SQL Server. It logs in as MySQL's `root` user, so give it its own MySQL in a Docker container rather than sharing one with other sites.
+
+These commands are for Debian or Ubuntu. MySQL needs about 1 GB of free memory.
+
+1. Install Docker, and check that port 3306 is free:
+
+   ```sh
+   sudo apt update && sudo apt install -y docker.io openssl
+   sudo ss -ltn 'sport = :3306'
+   ```
+
+   If the second command lists a listener, another MySQL is already running, often one from a hosting control panel. Leave it alone and use `127.0.0.1:3307:3306` in step 3 and `127.0.0.1:3307` in step 4.
+
+2. Create a random password. Do this only once, because MySQL keeps the password it was first started with:
+
+   ```sh
+   sudo install -d -m 700 /etc/tankwager
+   sudo install -m 600 /dev/null /etc/tankwager/mysql.env
+   printf 'MYSQL_ROOT_PASSWORD=%s\nMYSQL_DATABASE=tankwager_prod\n' "$(openssl rand -hex 32)" \
+     | sudo tee /etc/tankwager/mysql.env >/dev/null
+   ```
+
+   If you choose your own password, use only letters and digits. Other characters can break the connection address.
+
+3. Start MySQL. It restarts by itself after a crash or reboot, and keeps its data in the `tankwager-mysql-data` volume:
+
+   ```sh
+   sudo docker run -d --name tankwager-mysql \
+     --restart unless-stopped \
+     --env-file /etc/tankwager/mysql.env \
+     -v tankwager-mysql-data:/var/lib/mysql \
+     -p 127.0.0.1:3306:3306 \
+     mysql:8.4
+   ```
+
+   Keep `127.0.0.1:` in the port. Without it, Docker opens MySQL to the internet, even if the firewall blocks the port.
+
+4. Print the password line and copy it into `server/tokens.txt`, next to the address:
+
+   ```sh
+   sudo sed -n 's/^MYSQL_ROOT_PASSWORD=/MYSQL_PASSWORD= /p' /etc/tankwager/mysql.env
+   ```
 
    ```
-   api.tankwager.win {
-       reverse_proxy 127.0.0.1:8081 {
-           header_up X-Real-IP {remote_host}
+   MYSQL_IP= 127.0.0.1:3306
+   MYSQL_PASSWORD= <the password>
+   ```
+
+   Then run `chmod 600 server/tokens.txt`.
+
+5. Wait about a minute, then start the game server. It creates its own tables, so there is nothing to import. Check them:
+
+   ```sh
+   sudo docker exec tankwager-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot -e "SHOW TABLES" tankwager_prod'
+   ```
+
+   Expected: `ACCOUNTS`, `SESSIONS` and `USERS`.
+
+### Backups
+
+Create `/etc/cron.daily/tankwager-backup`. It makes one backup a day and keeps 14 days:
+
+```bash
+#!/bin/bash
+set -euo pipefail
+umask 077
+dir=/var/backups/tankwager
+mkdir -p "$dir"
+file="$dir/$(date +%F).sql.gz"
+docker exec tankwager-mysql sh -c \
+  'MYSQL_PWD=$MYSQL_ROOT_PASSWORD exec mysqldump --single-transaction -uroot tankwager_prod' \
+  | gzip > "$file.tmp"
+mv "$file.tmp" "$file"
+find "$dir" -name '*.sql.gz' -mtime +14 -delete
+```
+
+Turn it on and make the first backup:
+
+```sh
+sudo chmod 755 /etc/cron.daily/tankwager-backup
+sudo /etc/cron.daily/tankwager-backup && sudo ls -lh /var/backups/tankwager
+```
+
+Copy the backups to another machine regularly, because these are lost if the VPS is.
+
+To restore one, stop the game server first. This replaces the current accounts, names and ELO with those in the backup:
+
+```sh
+sudo gunzip -c /var/backups/tankwager/<date>.sql.gz \
+  | sudo docker exec -i tankwager-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot tankwager_prod'
+```
+
+| Symptom | Fix |
+|---|---|
+| `Could not initialise database connection` or `Could not get connection from pool` | MySQL is still starting, or the address in `server/tokens.txt` is wrong. Check `sudo docker logs tankwager-mysql`. |
+| `Access denied for user 'root'` | The password in `server/tokens.txt` differs from the one MySQL was first started with. |
+| `Unknown database 'tankwager_dev'` | The server was built with `PRODUCTION` set to `false`. |
+
+## nginx proxy
+
+Players connect to Cloudflare, Cloudflare connects to nginx on port 443, and nginx forwards everything to the game server on port 8081, including WebSocket connections. nginx must run on the same machine as the game server, which only trusts player addresses sent from there.
+
+These commands are for Debian or Ubuntu. If a hosting control panel manages nginx on the VPS, add the site and certificate through the panel instead. Otherwise the panel may overwrite your changes.
+
+1. In Cloudflare, open **SSL/TLS > Origin Server** and choose **Create Certificate**. Keep the suggested names (`tankwager.win` and `*.tankwager.win`) and the PEM format. Leave the page open, because the private key is shown only once.
+
+   Only Cloudflare trusts this certificate, so the `api` DNS record must stay **Proxied**.
+
+2. Install nginx and save the certificate and key on the VPS:
+
+   ```sh
+   sudo apt update && sudo apt install -y nginx curl
+   sudo install -d -m 700 /etc/nginx/ssl
+   sudo install -m 600 /dev/null /etc/nginx/ssl/tankwager.key
+   sudo nano /etc/nginx/ssl/tankwager.pem   # paste "Origin Certificate"
+   sudo nano /etc/nginx/ssl/tankwager.key   # paste "Private Key"
+   ```
+
+   Never commit the key or send it to anyone.
+
+3. Save Cloudflare's addresses, so nginx accepts player addresses only from Cloudflare:
+
+   ```sh
+   { curl -fsS https://www.cloudflare.com/ips-v4; echo; curl -fsS https://www.cloudflare.com/ips-v6; echo; } \
+     | sed -n 's/..*/set_real_ip_from &;/p' | sudo tee /etc/nginx/cloudflare-ips.conf
+   ```
+
+   Expected: about 20 lines such as `set_real_ip_from 173.245.48.0/20;`. The list rarely changes. If it does, repeat this command and reload nginx.
+
+4. Create `/etc/nginx/sites-available/tankwager`:
+
+   ```nginx
+   # Keeps WebSocket upgrades and closes other connections normally.
+   map $http_upgrade $tankwager_connection {
+       default upgrade;
+       ""      close;
+   }
+
+   server {
+       listen 443 ssl;
+       listen [::]:443 ssl;
+       server_name api.tankwager.win;
+
+       ssl_certificate     /etc/nginx/ssl/tankwager.pem;
+       ssl_certificate_key /etc/nginx/ssl/tankwager.key;
+       ssl_protocols       TLSv1.2 TLSv1.3;
+
+       # Uses the player's address in place of Cloudflare's.
+       include /etc/nginx/cloudflare-ips.conf;
+       real_ip_header CF-Connecting-IP;
+
+       location / {
+           proxy_pass http://127.0.0.1:8081;
+           proxy_http_version 1.1;
+
+           proxy_set_header Host $host;
+           proxy_set_header Upgrade $http_upgrade;
+           proxy_set_header Connection $tankwager_connection;
+
+           # Replaces any value the player sent.
+           proxy_set_header X-Real-IP $remote_addr;
+
+           # Sends game updates immediately and keeps quiet connections open.
+           proxy_buffering off;
+           proxy_read_timeout 1h;
+           proxy_send_timeout 1h;
        }
    }
    ```
 
-   Keep the `api` DNS record on **DNS only**. Behind Cloudflare's proxy, this setup would see Cloudflare's address instead of the player's.
-6. Open ports 80 and 443 and block 8081 in the firewall, because the server listens on all interfaces.
+   Do not add CORS headers here. The game server sends them, and duplicates make browsers reject the response.
+
+5. Turn the site on:
+
+   ```sh
+   sudo ln -s /etc/nginx/sites-available/tankwager /etc/nginx/sites-enabled/tankwager
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+
+6. In Cloudflare, make it check the certificate for this address only. Under **Rules**, create a **Configuration Rule** where **Hostname** equals `api.tankwager.win`, and set **SSL** to **Full (strict)**. Under **Network**, make sure **WebSockets** is on.
+
+7. With the game server running, check both kinds of connection from another machine:
+
+   ```sh
+   curl -i https://api.tankwager.win/servers
+   ID=$(curl -s https://api.tankwager.win/servers | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+   curl -i --http1.1 --max-time 5 "https://api.tankwager.win/scoring?id=$ID" \
+     -H 'Origin: https://tankwager.win' -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+     -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='
+   ```
+
+   The first should return `200` and list one `FFA` server. The second should start with `101 Switching Protocols`, then time out after 5 seconds. Then open <https://tankwager.win> and click **Play as guest**.
+
+| Symptom | Fix |
+|---|---|
+| `502 Bad Gateway` from nginx | The game server is not running, or not on port 8081. |
+| Cloudflare error `521` or `522` | nginx is not running, or the firewall blocks port 443. |
+| Cloudflare error `526` | For `api`, nginx is not using the origin certificate, or it has expired. For `tankwager.win`, the whole domain is set to **Full (strict)**; set it to **Full**. |
+| A browser warns about the certificate | The `api` record is **DNS only**. Set it to **Proxied**. |
+| A login page or another site appears | Another nginx site or a control panel is answering. Check `server_name` with `sudo nginx -T`. |
+| `/servers` works but the game does not connect | The `Upgrade` and `Connection` lines are missing, or **WebSockets** is off in Cloudflare. |
+| `403` "This origin is not allowed." | Set `ALLOWED_ORIGINS= https://tankwager.win` in `server/tokens.txt` and restart the game server. |
 
 ## Releasing changes
 
