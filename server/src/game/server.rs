@@ -619,7 +619,9 @@ impl GameServer
                 if tick == self.ticks {
                     if let GameMode::Ranked(map) = &mut self.config.game_mode {
                         for request in map.values() {
-                            let _ = ws_server.db.create_user(request.user_data.clone());
+                            if let Err(e) = ws_server.db.save_elo(&request.user_data) {
+                                crate::error!("Could not save ELO: {}", e);
+                            }
                         }
                     }
 

@@ -1,6 +1,7 @@
 use rand::Rng;
 
 pub mod challenge;
+pub mod session;
 pub mod signature;
 
 /// `N` cryptographically random bytes, as hex.

@@ -1,4 +1,5 @@
 use crate::{
+    auth::session,
     env,
     error,
     game::entity::components::entity_identity::TankCategories,
@@ -88,6 +89,23 @@ pub struct DatabaseContext
     pub leaderboard: [[LeaderboardEntry; 10]; TankCategories::COUNT - 1 + 1],
 }
 
+/// MySQL's error code for a violated unique index.
+const DUPLICATE_ENTRY: u16 = 1062;
+
+/// Adds a unique index on player names if the table does not have one yet.
+fn ensure_unique_names(conn: &mut PooledConn) -> mysql::Result<()>
+{
+    let exists: Option<u8> = conn.query_first(
+        "SELECT 1 FROM information_schema.statistics
+         WHERE table_schema = DATABASE() AND table_name = 'USERS' AND index_name = 'unique_name'
+         LIMIT 1",
+    )?;
+    if exists.is_none() {
+        conn.query_drop("ALTER TABLE USERS ADD UNIQUE INDEX unique_name (name)")?;
+    }
+    Ok(())
+}
+
 impl DatabaseContext
 {
     pub fn new() -> Self
@@ -102,7 +120,13 @@ impl DatabaseContext
                 "polyfight_dev"
             }
         );
-        let pool = Pool::new(url.as_str()).expect("Could not initialise database connection.");
+        Self::from_url(&url)
+    }
+
+    /// Connects to a database and creates the tables it needs.
+    pub fn from_url(url: &str) -> Self
+    {
+        let pool = Pool::new(url).expect("Could not initialise database connection.");
 
         let mut conn = pool
             .get_conn()
@@ -116,6 +140,8 @@ impl DatabaseContext
             )",
         )
         .expect("Could not ensure the USERS table exists.");
+        ensure_unique_names(&mut conn).expect("Could not make player names unique.");
+        session::ensure_tables(&pool).expect("Could not ensure the login tables exist.");
 
         DatabaseContext {
             pool,
@@ -152,6 +178,53 @@ impl DatabaseContext
         // println!("Create time: {:?}", time.elapsed());
 
         Ok(user_data)
+    }
+
+    /// Sets a player's name, creating the player on first registration. Keeps existing ELO.
+    /// Returns `false` if another player has the name.
+    pub fn register_name(pool: &Pool, id: &str, name: &str) -> mysql::Result<bool>
+    {
+        let mut conn = pool.get_conn()?;
+        let exists: Option<u8> = conn.exec_first(
+            "SELECT 1 FROM USERS WHERE id = :id",
+            params! { "id" => id },
+        )?;
+
+        let result = if exists.is_some() {
+            conn.exec_drop(
+                "UPDATE USERS SET name = :name WHERE id = :id",
+                params! { "id" => id, "name" => name },
+            )
+        } else {
+            let elo = [Glicko2Rating::default(); TankCategories::COUNT - 1];
+            conn.exec_drop(
+                "INSERT INTO USERS (id, name, elo) VALUES (:id, :name, :elo)",
+                params! {
+                    "id" => id,
+                    "name" => name,
+                    "elo" => serde_json::to_string(&elo).expect("ELO is always serialisable."),
+                },
+            )
+        };
+
+        match result {
+            Ok(()) => Ok(true),
+            Err(mysql::Error::MySqlError(e)) if e.code == DUPLICATE_ENTRY => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Saves a player's ELO after a match. Leaves the name alone, as it may have changed.
+    pub fn save_elo(&self, user_data: &UserData) -> Result<(), Box<dyn std::error::Error>>
+    {
+        self.pool.get_conn()?.exec_drop(
+            "UPDATE USERS SET elo = :elo WHERE id = :id",
+            params! {
+                "id" => &user_data.id,
+                "elo" => serde_json::to_string(&user_data.elo)?,
+            },
+        )?;
+        Ok(())
     }
 
     pub fn read_user_by_id(
@@ -333,3 +406,62 @@ impl ProxyDetector
 }
 
 pub static PROXY_DETECTOR: LazyLock<ProxyDetector> = LazyLock::new(ProxyDetector::new);
+
+#[cfg(test)]
+pub mod tests
+{
+    use super::*;
+    use crate::auth::random_hex;
+    use std::sync::Once;
+
+    /// A connection to the `polyfight_test` database in the local MySQL container.
+    pub fn test_pool() -> Pool
+    {
+        const SERVER: &str = "mysql://root:localdev@127.0.0.1:3306";
+        static SETUP: Once = Once::new();
+
+        let url = format!("{SERVER}/polyfight_test");
+        SETUP.call_once(|| {
+            Pool::new(SERVER)
+                .and_then(|pool| pool.get_conn())
+                .and_then(|mut conn| conn.query_drop("CREATE DATABASE IF NOT EXISTS polyfight_test"))
+                .expect("Start the database with `docker start tankwager-mysql`.");
+            DatabaseContext::from_url(&url);
+        });
+        Pool::new(url.as_str()).unwrap()
+    }
+
+    #[test]
+    #[ignore = "needs the local MySQL container"]
+    fn renaming_keeps_elo_and_saving_elo_keeps_the_name()
+    {
+        let db = DatabaseContext {
+            pool: test_pool(),
+            leaderboard: Default::default(),
+        };
+        let id = random_hex::<16>();
+        let (old, new) = (random_hex::<6>(), random_hex::<6>());
+
+        assert!(DatabaseContext::register_name(&db.pool, &id, &old).unwrap());
+        let mut user = db.read_user_by_id(&id).unwrap().unwrap();
+        user.elo[0].rating = 1800.0;
+        db.save_elo(&user).unwrap();
+
+        assert!(DatabaseContext::register_name(&db.pool, &id, &new).unwrap());
+        db.save_elo(&user).unwrap(); // `user` still has the old name.
+        let user = db.read_user_by_id(&id).unwrap().unwrap();
+        assert_eq!((user.name, user.elo[0].rating), (new, 1800.0));
+    }
+
+    #[test]
+    #[ignore = "needs the local MySQL container"]
+    fn names_are_unique()
+    {
+        let pool = test_pool();
+        let name = random_hex::<6>();
+        let (first, second) = (random_hex::<16>(), random_hex::<16>());
+        assert!(DatabaseContext::register_name(&pool, &first, &name).unwrap());
+        assert!(DatabaseContext::register_name(&pool, &first, &name).unwrap());
+        assert!(!DatabaseContext::register_name(&pool, &second, &name).unwrap());
+    }
+}
