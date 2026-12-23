@@ -107,9 +107,10 @@ mod tests
     #[test]
     fn optional_settings_can_be_missing_or_empty()
     {
-        let contents = "A= 1\nGOOGLE_CLIENT_ID= abc.example \nEMPTY= \n";
+        let contents = "A= 1\nGOOGLE_CLIENT_ID= abc.example \nEMPTY= \nNO_SPACE=x\n";
         let id = optional_setting(contents, "GOOGLE_CLIENT_ID");
         assert_eq!(id.as_deref(), Some("abc.example"));
+        assert_eq!(optional_setting(contents, "NO_SPACE").as_deref(), Some("x"));
         assert_eq!(optional_setting(contents, "EMPTY"), None);
         assert_eq!(optional_setting(contents, "CLIENT_ID"), None);
     }

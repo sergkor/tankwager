@@ -109,7 +109,6 @@ use crate::{
         },
     },
     debug,
-    env,
     error,
     game::{
         self,
@@ -482,7 +481,10 @@ impl Server
         });
         let auth = Arc::new(AuthState {
             pool: ws_server.db.pool.clone(),
-            origins: parse_origins(env!("ALLOWED_ORIGINS")),
+            origins: parse_origins(
+                &optional_setting(&settings, "ALLOWED_ORIGINS")
+                    .expect("Set ALLOWED_ORIGINS in tokens.txt."),
+            ),
             secure: PRODUCTION,
             challenges: Default::default(),
             google,

@@ -89,7 +89,7 @@ EOF
 | `ALLOWED_ORIGINS` | Sites players may log in from, separated by commas |
 | `GOOGLE_CLIENT_ID` | Empty hides Google login. See [Google login](#google-login) to turn it on |
 
-Keep the `KEY= value` format, including the space after `=`. The file is gitignored; never commit real keys. No other file needs filling in: `server/script.json` is in the repository, and `.env` is not needed.
+Write one `KEY= value` per line. The file is gitignored; never commit real keys. No other file needs filling in: `server/script.json` is in the repository, and `.env` is not needed.
 
 ## 5. Install the client libraries
 

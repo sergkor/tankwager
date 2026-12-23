@@ -47,21 +47,6 @@ macro_rules! warn
 }
 
 #[macro_export]
-macro_rules! env {
-    ($key:expr) => {
-        std::fs::read_to_string("tokens.txt")
-            .expect("Unable to read file.")
-            .split('\n')
-            .into_iter()
-            .find(|&x| x.contains($key))
-            .expect("Unable to find variable.")
-            .split("= ")
-            .nth(1)
-            .expect("Could not find value for variable.")
-    };
-}
-
-#[macro_export]
 macro_rules! constrain {
     ($min:expr, $value:expr, $max:expr) => {
         if $value < $min {
