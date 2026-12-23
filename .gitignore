@@ -8,3 +8,4 @@ server/tokens.txt
 server/database/users.db
 .env
 .DS_Store
+e2e/test-key.pem

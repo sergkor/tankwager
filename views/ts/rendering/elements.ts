@@ -6,7 +6,9 @@ import { ConfigOptionTypes, DyingPhase, EntityIdentityIds, Inputs, InputMap, Ren
 import Vector from "../utils/vector";
 
 import theme from "../const/default_theme";
-import wallet, { User } from "../auth/wallet";
+import connect_google from "../auth/google";
+import session, { User } from "../auth/session";
+import connect_wallet from "../auth/wallet";
 import Colour from "../utils/color";
 import { TANK_DEFS } from "../const/tankdefs";
 import SwiftStream from "../connection/stream";
@@ -33,8 +35,10 @@ export default class Elements
 
     /** The play button element. */
     public readonly play_button: HTMLButtonElement = document.getElementById("enter")! as HTMLButtonElement;
-    /** The wallet login and logout button. */
+    /** The login buttons. Logged-in players see the ones they have not linked. */
     public readonly wallet_button: HTMLButtonElement = document.getElementById("wallet-button")! as HTMLButtonElement;
+    public readonly google_button: HTMLButtonElement = document.getElementById("google-button")! as HTMLButtonElement;
+    public readonly logout_button: HTMLButtonElement = document.getElementById("logout-button")! as HTMLButtonElement;
     
     /** The clan button element. */
     public readonly clan_button: HTMLButtonElement = document.getElementById("clans")! as HTMLButtonElement;
@@ -399,7 +403,7 @@ export default class Elements
                 this.disconnect_server.click();
             }
             
-            this.play_button.innerText = `Play as ${wallet.current_user()?.name || "guest"}`;
+            this.play_button.innerText = `Play as ${session.current_user()?.name || "guest"}`;
 
             this.scoring.classList.add("selected");
             this.ranked.classList.remove("selected");
@@ -1409,37 +1413,19 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             };
         });
 
-        this.wallet_button.addEventListener("click", async () =>
-        {
-            this.wallet_button.disabled = true;
-            try
-            {
-                if (wallet.current_user()) await wallet.logout();
-                else await wallet.connect();
-            }
-            catch (error: any)
-            {
-                /** @ts-ignore */
-                window.Swal.fire({ icon: "error", title: "Error", text: error.message });
-            }
-            this.wallet_button.disabled = false;
-        });
+        this.add_login_action(this.wallet_button, connect_wallet);
+        this.add_login_action(this.google_button, connect_google);
+        this.add_login_action(this.logout_button, session.logout);
 
-        wallet.on_change((user: User | null) =>
+        this.update_account(null);
+        session.on_change((user: User | null) =>
         {
+            this.update_account(user);
             // Reconnects, so the game connection uses the new identity.
             this.reload_servers();
-
-            this.clan_button.classList.remove("disabled");
-            this.new_server.classList.toggle("disabled", !user);
-            this.new_server.onclick = user ? null : this.new_server_on_click.bind(this);
-            this.ranked.onclick = this.ranked_onclick.bind(this, !user);
-            this.wallet_button.innerText = user ? "Log out" : "Connect wallet";
-            this.play_button.innerText = `Play as ${user?.name || "guest"}`;
-
-            if (user && !user.name) this.choose_name();
+            if (user?.has_wallet && !user.name) this.choose_name();
         });
-        wallet.refresh();
+        session.refresh();
 
         this.client.polyfight_canvas.minimap_canvas.addEventListener("click", () =>
         {
@@ -2248,7 +2234,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                         title: "Success",
                         text: "You have successfully registered."
                     });
-                    await wallet.refresh();
+                    await session.refresh();
                 }
             });
     }
@@ -2279,6 +2265,15 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             if (window.location.hash)
             {
                 const id = window.location.hash.slice(1).split("?")[0];
+
+                if (!session.has_wallet() && this.client.polyfight_connection.servers.some(server => server.id === id && server.host))
+                {
+                    clearInterval(interval);
+                    this.notify_locked();
+                    window.location.hash = "";
+                    this.reload_servers();
+                    return;
+                }
                 
                 const span = document.createElement("span");
                 span.textContent = "Connecting to server...";
@@ -2306,7 +2301,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                 this.client.polyfight_connection.polyfight_connection?.addEventListener("error", async () =>
                 {
                     /** @ts-ignore */
-                    await window.Swal.fire({ icon: "error", title: "Invalid ID", text: "The ID you entered is invalid, the lobby is full, or you are not allowed to join." });
+                    await window.Swal.fire({ icon: "error", title: "Invalid ID", text: "The ID you entered is invalid, the lobby is full, or you need to connect a wallet to join." });
                     window.location.hash = "";
                     this.servers.removeChild(span);
                     await this.client.polyfight_connection.find_servers();
@@ -2360,6 +2355,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                         let force_id = "";
 
                         if (force_id === "PANIC!") return;
+                        if (selected.host && !session.has_wallet()) return this.notify_locked();
     
                         const previously_selected = this.servers.querySelector("#server-entry.selected");
                         if (previously_selected) previously_selected.classList.remove("selected");
@@ -2385,7 +2381,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                         this.client.entity.first_server_spawn = true;
                     });
     
-                    if (!already_selected)
+                    if (!already_selected && (!server.host || session.has_wallet()))
                     {
                         already_selected = true;
                         entry.click();
@@ -2407,7 +2403,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         this.stats_leaderboard_modal.style.opacity = "1";
         
         /** @ts-ignore */
-        const fetch_data = window.fetch_data = async (identifier = wallet.current_user()?.uid ?? "") =>
+        const fetch_data = window.fetch_data = async (identifier = session.current_user()?.uid ?? "") =>
         {
             this.stats_leaderboard_categories.innerHTML = "<span class='stroke' style='font-size: 36px;'>Loading, please wait...</span>";
 
@@ -2415,7 +2411,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ identifier, category: identifier == wallet.current_user()?.uid ? "uid" : "name" })
+                body: JSON.stringify({ identifier, category: identifier == session.current_user()?.uid ? "uid" : "name" })
             })
                 .then(r =>
                 {
@@ -2710,16 +2706,59 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         this.trophy_leaderboard_modal.style.zIndex = "-2";
     }
 
-    private new_server_on_click(): void
+    /** Shows what the player has unlocked and which logins they can still add. */
+    private update_account(user: User | null): void
     {
-        this.client.polyfight_canvas.add_notification({ message: "Connect a wallet to create a new server.", r: 255, g: 0, b: 0 });
+        const unlocked = user !== null && user.has_wallet;
+        this.clan_button.classList.remove("disabled");
+        this.new_server.classList.toggle("disabled", !unlocked);
+        this.new_server.onclick = unlocked ? null : this.notify_locked.bind(this);
+        this.ranked.onclick = this.ranked_onclick.bind(this, !unlocked);
+
+        this.wallet_button.style.display = unlocked ? "none" : "";
+        this.google_button.style.display = !session.google_client_id || user?.has_google ? "none" : "";
+        this.logout_button.style.display = user ? "" : "none";
+        this.play_button.innerText = `Play as ${user?.name || "guest"}`;
+    }
+
+    /** Tells players without a wallet why something is unavailable. */
+    private notify_locked(): void
+    {
+        /** @ts-ignore */
+        window.Swal.fire({ icon: "info", title: "Wallet needed", text: "Connect a wallet to unlock this." });
     };
+
+    /** Runs a login action on click, and shows its errors. */
+    private add_login_action(button: HTMLButtonElement, action: () => Promise<void>): void
+    {
+        button.addEventListener("click", async () =>
+        {
+            const before = session.current_user();
+            button.disabled = true;
+            try
+            {
+                await action();
+                const after = session.current_user();
+                if (before && after !== before && after?.has_wallet && after.has_google && after.name)
+                {
+                    /** @ts-ignore */
+                    window.Swal.fire({ icon: "success", title: "Linked", text: "Your wallet and Google login are now linked." });
+                }
+            }
+            catch (error: any)
+            {
+                /** @ts-ignore */
+                window.Swal.fire({ icon: "error", title: "Error", text: error.message });
+            }
+            button.disabled = false;
+        });
+    }
 
     private ranked_onclick(disabled: boolean): void
     {
         if (disabled)
         {
-            this.client.polyfight_canvas.add_notification({ message: "Connect a wallet to play in 1v1 modes.", r: 255, g: 0, b: 0 });
+            this.notify_locked();
         }
         else
         {

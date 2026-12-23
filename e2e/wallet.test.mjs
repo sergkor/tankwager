@@ -1,7 +1,9 @@
-// Browser tests for wallet login. Needs the server on 8081 and the client on 3000.
+// Browser tests for wallet and Google login. Needs the server on 8081 and the client on 3000.
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { randomBytes } from "node:crypto";
+import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign as sign_bytes } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, request as http_request } from "node:http";
 import { Wallet } from "ethers";
 import { chromium } from "playwright";
 
@@ -9,17 +11,59 @@ const CLIENT = process.env.CLIENT_URL ?? "http://localhost:3000";
 const SERVER = "http://127.0.0.1:8081";
 const random_name = () => "t" + randomBytes(5).toString("hex");
 
+const KEY_FILE = new URL("test-key.pem", import.meta.url);
+const KEYS_PORT = 3999;
+
+// Stands in for Google's signing key. Kept between runs, because the server caches it.
+if (!existsSync(KEY_FILE))
+    writeFileSync(KEY_FILE, generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }));
+const google_key = createPrivateKey(readFileSync(KEY_FILE));
+const google_keys = JSON.stringify({ keys: [{ ...createPublicKey(google_key).export({ format: "jwk" }), kid: "e2e", alg: "RS256", use: "sig" }] });
+
+function google_token(sub, client_id, nonce)
+{
+    const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const claims = { iss: "https://accounts.google.com", aud: client_id, sub, nonce, exp: Math.floor(Date.now() / 1000) + 600 };
+    const content = encode({ alg: "RS256", kid: "e2e", typ: "JWT" }) + "." + encode(claims);
+    return content + "." + sign_bytes("sha256", Buffer.from(content), google_key).toString("base64url");
+}
+
+/** Replaces Google's script with a button that signs in as `window.google_sub`. */
+const GOOGLE_SCRIPT = `
+    let options;
+    window.google = { accounts: { id: {
+        initialize: value => { options = value; },
+        renderButton: parent =>
+        {
+            const button = document.createElement("button");
+            button.id = "fake-google";
+            button.textContent = "Continue";
+            button.onclick = async () => options.callback({ credential: await window.test_google(options.client_id, options.nonce) });
+            parent.append(button);
+        }
+    } } };`;
+
 let browser;
+let keys_server;
 // The production client disconnects browsers that announce they are automated.
-before(async () => { browser = await chromium.launch({ args: ["--disable-blink-features=AutomationControlled"] }); });
-after(() => browser.close());
+before(async () =>
+{
+    keys_server = createServer((_, response) => response.setHeader("Cache-Control", "max-age=3600").end(google_keys)).listen(KEYS_PORT, "127.0.0.1");
+    keys_server.on("error", () => {}); // Another test run is already serving the same keys.
+    browser = await chromium.launch({ args: ["--disable-blink-features=AutomationControlled"] });
+});
+after(async () =>
+{
+    await browser.close();
+    keys_server.close();
+});
 
 /** Opens the game as a new visitor. `sign` replaces the wallet's signing, and `wallet: null` means no wallet. */
-async function open({ wallet = Wallet.createRandom(), sign = message => wallet.signMessage(message) } = {})
+async function open({ wallet = Wallet.createRandom(), sign = message => wallet.signMessage(message), google_sub = randomBytes(8).toString("hex") } = {})
 {
     const context = await browser.newContext();
     const page = await context.newPage();
-    page.setDefaultTimeout(10_000);
+    page.setDefaultTimeout(15_000);
     const log = { urls: [], bodies: [], errors: [] };
     page.on("request", request => log.urls.push(request.url()));
     page.on("websocket", socket => log.urls.push(socket.url()));
@@ -52,22 +96,79 @@ async function open({ wallet = Wallet.createRandom(), sign = message => wallet.s
         });
     }
 
+    await page.exposeFunction("test_google", (client_id, nonce) => google_token(google_sub, client_id, nonce));
+    await page.route("https://accounts.google.com/gsi/client", route =>
+        route.fulfill({ contentType: "text/javascript", body: GOOGLE_SCRIPT }));
+
     await page.goto(CLIENT);
     await page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
     await page.locator("#enter").waitFor();
-    return { page, context, log, wallet };
+    return { page, context, log, wallet, google_sub };
+}
+
+async function register(page)
+{
+    const name = random_name();
+    await page.fill(".swal2-input", name);
+    await page.click(".swal2-confirm");
+    await page.getByText("You have successfully registered.").waitFor();
+    await page.click(".swal2-confirm");
+    await page.getByText(`Play as ${name}`).waitFor();
+    return name;
+}
+
+async function google_sign_in(page)
+{
+    await page.click("#google-button");
+    await page.click("#fake-google");
+    await page.locator("#google-button").waitFor({ state: "hidden" });
+}
+
+async function expect_locked(page, selector)
+{
+    await page.locator(selector).click();
+    await page.getByText("Connect a wallet to unlock this.").waitFor();
+    await page.click(".swal2-confirm");
+    await page.locator(".swal2-container").waitFor({ state: "hidden" });
+}
+
+/** The status of an API request or WebSocket handshake made with this browser's cookies. */
+async function status_of(context, method, path)
+{
+    const cookies = (await context.cookies(CLIENT)).map(({ name, value }) => `${name}=${value}`).join("; ");
+    const upgrade = { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": randomBytes(16).toString("base64") };
+    return new Promise((resolve, reject) =>
+    {
+        const request = http_request(SERVER + path,
+        {
+            method,
+            headers: { Origin: CLIENT, Cookie: cookies, "Content-Type": "application/json", ...(method === "GET" ? upgrade : {}) }
+        });
+        request.on("response", response => { response.resume(); resolve(response.statusCode); });
+        request.on("upgrade", (response, socket) => { socket.destroy(); resolve(response.statusCode); });
+        request.on("error", reject);
+        request.end(path === "/register" ? JSON.stringify({ name: random_name() }) : undefined);
+    });
+}
+
+async function create_sandbox(page, is_private = false)
+{
+    const created = page.waitForResponse(response => response.url().includes("/create_server"));
+    await page.click("#new_server");
+    if (is_private) await page.check("#privacy-checkbox", { force: true });
+    await page.click(".swal2-confirm");
+    const response = await created;
+    assert.equal(response.status(), 200);
+    const sandbox = await response.json();
+    await page.keyboard.press("Escape");
+    return sandbox;
 }
 
 async function log_in(options)
 {
     const session = await open(options);
-    const name = random_name();
     await session.page.click("#wallet-button");
-    await session.page.fill(".swal2-input", name);
-    await session.page.click(".swal2-confirm");
-    await session.page.getByText("You have successfully registered.").waitFor();
-    await session.page.click(".swal2-confirm");
-    await session.page.getByText(`Play as ${name}`).waitFor();
+    const name = await register(session.page);
     return { ...session, name };
 }
 
@@ -90,13 +191,13 @@ async function player_info(name)
     return response.json();
 }
 
-describe("wallet login", { concurrency: true }, () =>
+describe("wallet login", { concurrency: 3 }, () =>
 {
     it("lets guests play but not create sandboxes", async () =>
     {
         const { page, log } = await open({ wallet: null });
-        await page.click("#new_server", { force: true });
-        assert.equal(await page.locator("#region-selector").count(), 0);
+        await expect_locked(page, "#new_server");
+        await expect_locked(page, "[id='1v1']");
         await spawn(page, "guest");
 
         await page.reload();
@@ -105,7 +206,7 @@ describe("wallet login", { concurrency: true }, () =>
         await page.getByText("No wallet found.").waitFor();
 
         assert.deepEqual(log.errors, []);
-        assert.deepEqual(log.urls.filter(url => /firebase|identitytoolkit|googletagmanager|google-analytics|scoring.*token=/.test(url)), []);
+        assert.deepEqual(log.urls.filter(url => /firebase|identitytoolkit|accounts\.google|googletagmanager|google-analytics|scoring.*token=/.test(url)), []);
     });
 
     it("logs in, survives a reload, creates a sandbox and logs out", async () =>
@@ -118,15 +219,10 @@ describe("wallet login", { concurrency: true }, () =>
         await page.getByText(`Play as ${name}`).waitFor();
         await page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
 
-        const created = page.waitForResponse(response => response.url().includes("/create_server"));
-        await page.click("#new_server");
-        await page.click(".swal2-confirm");
-        const response = await created;
-        assert.equal(response.status(), 200);
-        assert.equal((await response.json()).host, (await player_info(name)).id);
-        await page.keyboard.press("Escape");
+        const sandbox = await create_sandbox(page);
+        assert.equal(sandbox.host, (await player_info(name)).id);
 
-        await page.click("#wallet-button");
+        await page.click("#logout-button");
         await page.getByText("Play as guest").waitFor();
         assert.equal((await context.cookies(CLIENT)).length, 0);
 
@@ -151,8 +247,97 @@ describe("wallet login", { concurrency: true }, () =>
             const { page } = await open({ sign });
             await page.click("#wallet-button");
             await page.getByText(text).waitFor();
-            assert.equal(await page.locator("#wallet-button").innerText(), "Connect wallet");
+            assert.ok(await page.locator("#wallet-button").isVisible());
+            assert.ok(!await page.locator("#logout-button").isVisible());
         }));
+    });
+
+    it("limits players without a wallet to the arena until they link one", async () =>
+    {
+        const host = await log_in();
+        const sandbox = await create_sandbox(host.page);
+
+        const { page, context, log, google_sub, wallet } = await open();
+        await google_sign_in(page);
+        assert.ok(!await page.locator(".swal2-input").isVisible(), "asked for a name without a wallet");
+        await expect_locked(page, "#new_server");
+        await expect_locked(page, "[id='1v1']");
+
+        const [arena] = (await (await fetch(`${SERVER}/servers`)).json()).filter(server => !server.host);
+        const guest = await browser.newContext();
+        const checks =
+        [
+            ["GET", `/scoring?id=${arena.id}`, 101, 101],
+            ["GET", `/scoring?id=${sandbox.id}`, 401, 403],
+            ["GET", "/1v1?id=null", 401, 403],
+            ["POST", "/create_server?private=false", 401, 403],
+            ["POST", "/register", 401, 403]
+        ];
+        for (const [method, path, as_guest, as_google] of checks)
+        {
+            assert.equal(await status_of(guest, method, path), as_guest, `guest ${path}`);
+            assert.equal(await status_of(context, method, path), as_google, `Google ${path}`);
+        }
+
+        // An invite link leads back to the arena.
+        await page.goto(`${CLIENT}/#${sandbox.id}?region=nyc`);
+        await page.reload();
+        await page.getByText("Connect a wallet to unlock this.").waitFor();
+        await page.click(".swal2-confirm");
+        await page.waitForFunction(id => window.location.hash.startsWith("#" + id), arena.id);
+        await page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
+        await spawn(page, "google");
+
+        await page.reload();
+        await page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
+        await page.click("#wallet-button");
+        const name = await register(page);
+        assert.equal(await status_of(context, "GET", `/scoring?id=${sandbox.id}`), 101);
+        assert.deepEqual(log.errors, []);
+
+        // Google alone now reaches the full account from another browser.
+        const other = await open({ wallet: null, google_sub });
+        await google_sign_in(other.page);
+        await other.page.getByText(`Play as ${name}`).waitFor();
+        assert.ok(!await other.page.locator("#wallet-button").isVisible());
+        assert.equal(await status_of(other.context, "GET", `/scoring?id=${sandbox.id}`), 101);
+
+        const leaks = [...log.bodies, ...other.log.bodies].filter(body => body.includes(google_sub)
+            || (body.toLowerCase().includes(wallet.address.toLowerCase()) && !body.includes("wants you to sign in")));
+        assert.deepEqual(leaks, []);
+    });
+
+    it("links Google to a wallet account and refuses a second one", async () =>
+    {
+        const first = await log_in();
+        await google_sign_in(first.page);
+        await first.page.getByText("Your wallet and Google login are now linked.").waitFor();
+        await first.page.getByText(`Play as ${first.name}`).waitFor();
+
+        const second = await log_in({ google_sub: first.google_sub });
+        await second.page.click("#google-button");
+        await second.page.click("#fake-google");
+        await second.page.getByText("This login belongs to another account").waitFor();
+    });
+
+    it("hides Google login when it is off and explains when its script is blocked", async () =>
+    {
+        const { page } = await open();
+        await page.unroute("https://accounts.google.com/gsi/client");
+        await page.route("https://accounts.google.com/gsi/client", route => route.abort());
+        await page.click("#google-button");
+        await page.getByText("Could not load Google sign-in.").waitFor();
+
+        await page.route("**/auth/config", route => route.fulfill(
+        {
+            json: { google_client_id: null },
+            headers: { "Access-Control-Allow-Origin": CLIENT, "Access-Control-Allow-Credentials": "true" }
+        }));
+        await page.reload();
+        await page.getByText("Play as guest").waitFor();
+        await page.waitForTimeout(500);
+        assert.ok(!await page.locator("#google-button").isVisible());
+        assert.ok(await page.locator("#wallet-button").isVisible());
     });
 
     it("plays a 1v1 and changes both ELO ratings", { timeout: 150_000 }, async () =>

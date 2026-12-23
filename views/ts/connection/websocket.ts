@@ -1,4 +1,4 @@
-import wallet from "../auth/wallet";
+import session from "../auth/session";
 import Client from "../client";
 import { IS_PROD, PROTIPS, SERVER_URLS } from "../const/consts";
 import { OutgoingPacketHeader, RenderPhase } from "../const/enums";
@@ -76,7 +76,7 @@ export default class WebSocketManager
 
     public get is_host()
     {
-        const uid = wallet.current_user()?.uid;
+        const uid = session.current_user()?.uid;
         return uid && this.current_server?.host == uid;
     }
 
