@@ -508,7 +508,7 @@ export default class Elements
                 showCancelButton: false,
                 showCloseButton: true,
                 input: "text",
-                inputValue: window.location.origin + `/#${id}?region=${this.client.polyfight_connection.current_server?.region.toLowerCase()}`,
+                inputValue: window.location.origin + window.location.pathname + `#${id}?region=${this.client.polyfight_connection.current_server?.region.toLowerCase()}`,
                 inputAttributes:
                 {
                     readonly: true,
@@ -519,7 +519,7 @@ export default class Elements
             {
                 if (result.isConfirmed)
                 {
-                    navigator.clipboard.writeText(window.location.origin + `/#${id}?region=${this.client.polyfight_connection.current_server?.region.toLowerCase()}`);
+                    navigator.clipboard.writeText(window.location.origin + window.location.pathname + `#${id}?region=${this.client.polyfight_connection.current_server?.region.toLowerCase()}`);
                     /** @ts-ignore */
                     window.Swal.fire({ icon: "success", title: "Link copied to clipboard!" });
                 }

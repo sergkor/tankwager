@@ -43,11 +43,11 @@ lsof -nP -iTCP:3000 -iTCP:3306 -iTCP:8081 -sTCP:LISTEN
 
 ## 2. Get the code
 
-Wallet and Google login are on the `wallet-login` branch until it is merged.
+The current code is on the `gh-pages` branch.
 
 ```sh
+git clone -b gh-pages git@github.com:sergkor/tankwager.git
 cd tankwager
-git checkout wallet-login
 ```
 
 Run every later block from this folder, the repository root.
@@ -220,11 +220,6 @@ docker stop tankwager-mysql
 
 To delete the container and all local accounts as well, run `docker rm -v tankwager-mysql`.
 
-## Before deploying
+## Deploying
 
-- Set `PRODUCTION` to `true` in `server/src/utils/config.rs`. It selects the `polyfight_prod` database and restricts login cookies to HTTPS.
-- Set `ALLOWED_ORIGINS` to your site, for example `https://play.example`, with no local addresses.
-- For Google login, set `GOOGLE_CLIENT_ID` and add your site to the OAuth client's JavaScript origins. The server needs outbound access to `www.googleapis.com`.
-- Run the reverse proxy on the same machine and have it set `X-Real-IP` to the client address, replacing any value the client sent. Block port 8081 in the firewall, because the server listens on all interfaces.
-- The server port changed from 8080 to 8081. Update the reverse proxy or change `PORT` back.
-- Build the client with `PROD=true`.
+See [DEPLOYMENT.md](DEPLOYMENT.md).

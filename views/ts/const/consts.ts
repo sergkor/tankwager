@@ -10,8 +10,8 @@ export const SERVER_URLS: { [key: string]: any } = IS_LOCAL ?
     fra: `ws://${window.location.hostname}:8081`,
 } :
 {
-    nyc: `wss://${window.location.href.split("//")[1].split("#")[0]}nyc`,
-    fra: `wss://${window.location.href.split("//")[1].split("#")[0]}fra`,
+    // Must share a parent domain with the client, or browsers will not send the login cookie.
+    nyc: "wss://api.tankwager.win",
 };
 
 export const SERVER_NAMES: { [key: string]: string } =
