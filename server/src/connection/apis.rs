@@ -32,40 +32,6 @@ pub async fn safe_get(url: String) -> Result<String, Box<dyn std::error::Error>>
     Ok(reqwest::get(url).await?.text().await?)
 }
 
-/// FIREBASE API ///
-pub async fn get_token_information(token: &str) -> Result<String, Box<dyn std::error::Error>>
-{
-    let url = format!(
-        "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key={}",
-        env!("FIREBASE_API_KEY")
-    );
-
-    let client = reqwest::Client::new();
-    let response = client
-        .post(url)
-        .header("Content-Type", "application/json")
-        .body(
-            serde_json::json!({
-                "id_token": token
-            })
-            .to_string(),
-        )
-        .send()
-        .await?;
-
-    let body: serde_json::Value = serde_json::from_str(&response.text().await?)?;
-    Ok(body["users"]
-        .as_array()
-        .ok_or("No array")?
-        .first()
-        .ok_or("No first el")?
-        .as_object()
-        .ok_or("No object")?["localId"]
-        .as_str()
-        .ok_or("No local id")?
-        .to_string())
-}
-
 /// DATABASE API ///
 #[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct UserData
@@ -153,31 +119,6 @@ impl DatabaseContext
     {
         let mut conn: PooledConn = self.pool.get_conn()?;
         conn.query_drop("SELECT 1;")
-    }
-
-    pub fn create_user(&self, user_data: UserData) -> Result<UserData, Box<dyn std::error::Error>>
-    {
-        // dbg!("create started!");
-        // let time = Instant::now();
-
-        let elo_json = serde_json::to_string(&user_data.elo)?;
-        let mut conn = self.pool.get_conn()?;
-        conn.exec_drop(
-            r"INSERT INTO USERS (id, name, elo)
-                    VALUES (:id, :name, :elo)
-                    ON DUPLICATE KEY UPDATE
-                    name = VALUES(name),
-                    elo = VALUES(elo)",
-            params! {
-                "id" => user_data.id.clone(),
-                "name" => user_data.name.clone(),
-                "elo" => elo_json
-            },
-        )?;
-
-        // println!("Create time: {:?}", time.elapsed());
-
-        Ok(user_data)
     }
 
     /// Sets a player's name, creating the player on first registration. Keeps existing ELO.

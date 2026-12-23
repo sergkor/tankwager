@@ -543,7 +543,7 @@ async fn on_message(
                             // if let Ok(true) = sus_result
                             // {
                             //     needs_close = Some((true, CloseReason(4002, "Guest users are not
-                            // allowed to use VPNs. Please log in with Google or disable the
+                            // allowed to use VPNs. Please connect a wallet or disable the
                             // VPN.".to_string()))); }
                         }
                     }

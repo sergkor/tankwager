@@ -248,7 +248,7 @@ pub struct TankEntity
 
     /// The hardware fingerprint of the player.
     pub fingerprint: String,
-    /// The Google ID of the player.
+    /// The player ID, or an empty string for guests.
     pub uid: String,
     /// Whether or not the player is privileged.
     pub privilege: PrivilegeLevel,

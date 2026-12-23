@@ -18,14 +18,11 @@ use axum::{
         IntoResponse,
         Response,
     },
+    Extension,
     Json,
     Router,
 };
 use axum_extra::{
-    extract::{
-        cookie::Cookie,
-        CookieJar,
-    },
     headers::{
         Upgrade,
         UserAgent,
@@ -40,7 +37,12 @@ use futures_util::{
     SinkExt,
 };
 use hyper::{
+    header::{
+        HeaderValue,
+        CONTENT_TYPE,
+    },
     HeaderMap,
+    Method,
     StatusCode,
 };
 use rand::Rng;
@@ -73,9 +75,19 @@ use strum::EnumCount;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::{
+    auth::{
+        self,
+        current_uid,
+        request::{
+            client_ip,
+            parse_origins,
+            require_origin,
+        },
+        session,
+        AuthState,
+    },
     connection::{
         apis::{
-            get_token_information,
             DatabaseContext,
             LeaderboardEntry,
             ProxyDetector,
@@ -92,6 +104,7 @@ use crate::{
         },
     },
     debug,
+    env,
     error,
     game::{
         self,
@@ -130,7 +143,6 @@ use crate::{
         self,
         config::{
             self,
-            BLACKLISTED_HEADER_ORDERS,
             DISCONNECT_TIMEOUT,
             PRODUCTION,
         },
@@ -182,7 +194,6 @@ pub struct Server
 struct RequestQueryParams
 {
     id: String,
-    token: String,
 }
 
 #[derive(serde::Serialize, Debug)]
@@ -335,40 +346,11 @@ impl WebSocketServer
     }
 }
 
-fn verify_client(headers: &HeaderMap) -> Result<bool, ()>
-{
-    Ok(true)
-
-    // let host = headers.get("host").ok_or(())?.to_str().map_err(|_| ())?;
-    // let origin = headers.get("origin").ok_or(())?.to_str().map_err(|_| ())?;
-    // let user_agent = headers.get("user-agent").ok_or(())?.to_str().map_err(|_| ())?;
-
-    // for &name in &["accept-encoding", "accept-language"]
-    // {
-    //     let value = headers.get(name).ok_or(())?.to_str().map_err(|_| ())?;
-    // }
-
-    // let header_keys_vec: Vec<&str> = headers.keys().map(|e| e.as_str()).collect();
-    // for header_order in BLACKLISTED_HEADER_ORDERS.iter()
-    // {
-    //     if *header_order == header_keys_vec
-    //     {
-    //         return Ok(false);
-    //     }
-    // }
-
-    // let valid_header_content =
-    //     (host == "polyfight.io" || host == "polyfight.live" || host == "localhost:8080" || host
-    // == "100.33.16.208:8080") && // Host Check     (origin == "https://polyfight.io" || origin == "https://polyfight.live" || origin == "http://localhost:3000" || origin == "http://100.33.16.208:3000") && // Origin Check
-    //     (user_agent.contains("Mozilla")); // User Agent Check
-
-    // Ok(valid_header_content)
-}
-
 async fn connect_1v1_client(
     ws: WebSocketUpgrade,
     headers: HeaderMap,
     State((server, _)): State<(Arc<AsyncMutex<Server>>, Arc<Mutex<Vec<ServerInfo>>>)>,
+    Extension(auth): Extension<Arc<AuthState>>,
     query: Query<RequestQueryParams>,
     req: Request<Body>,
 ) -> impl IntoResponse
@@ -378,32 +360,15 @@ async fn connect_1v1_client(
     let uri = req.uri().to_string();
     let id = query.0.id;
 
-    if PRODUCTION {
-        let verification = verify_client(&headers);
-        if verification.is_err() || !verification.unwrap() {
+    let uid = match current_uid(&auth, &headers).await {
+        Ok(Some(uid)) => uid,
+        Ok(None) => {
             return Response::builder()
-                .status(StatusCode::UPGRADE_REQUIRED)
-                .body("`Upgrade` header did not include 'websocket'".into())
-                .unwrap();
+                .status(StatusCode::UNAUTHORIZED)
+                .body("You need to be logged in to play 1v1.".into())
+                .unwrap()
         }
-    }
-
-    let token = match query.0.token.as_str() {
-        "undefined" => "",
-        o => o,
-    };
-
-    if token.is_empty() {
-        return Response::builder()
-            .status(StatusCode::BAD_REQUEST)
-            .body("You need to be logged in to play 1v1.".into())
-            .unwrap();
-    }
-
-    let mut uid = if token.is_empty() {
-        String::new()
-    } else {
-        get_token_information(token).await.unwrap_or(String::new())
+        Err(status) => return status.into_response(),
     };
 
     ws.on_upgrade(move |socket| wss::incoming_1v1_connection(socket, server.clone(), uid))
@@ -415,6 +380,7 @@ async fn connect_scoring_client(
     user_agent: Option<TypedHeader<UserAgent>>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     State((server, _)): State<(Arc<AsyncMutex<Server>>, Arc<Mutex<Vec<ServerInfo>>>)>,
+    Extension(auth): Extension<Arc<AuthState>>,
     query: Query<RequestQueryParams>,
     req: Request<Body>,
 ) -> impl IntoResponse
@@ -424,25 +390,9 @@ async fn connect_scoring_client(
     let uri = req.uri().to_string();
     let id = query.0.id;
 
-    if PRODUCTION {
-        let verification = verify_client(&headers);
-        if verification.is_err() || !verification.unwrap() {
-            return Response::builder()
-                .status(StatusCode::UPGRADE_REQUIRED)
-                .body("`Upgrade` header did not include 'websocket'".into())
-                .unwrap();
-        }
-    }
-
-    let token = match query.0.token.as_str() {
-        "undefined" => "",
-        o => o,
-    };
-
-    let mut uid = if token.is_empty() {
-        String::new()
-    } else {
-        get_token_information(token).await.unwrap_or(String::new())
+    let uid = match current_uid(&auth, &headers).await {
+        Ok(uid) => uid.unwrap_or_default(),
+        Err(status) => return status.into_response(),
     };
 
     let (addr, id, game_server_key) = {
@@ -477,15 +427,7 @@ async fn connect_scoring_client(
             full_server.ws_server.counter += 1;
             let id = full_server.ws_server.counter;
 
-            let ip = if PRODUCTION {
-                if let Ok(ip) = headers["cf-connecting-ip"].to_str() {
-                    ip.to_string()
-                } else {
-                    addr.ip().to_string()
-                }
-            } else {
-                addr.ip().to_string()
-            };
+            let ip = client_ip(addr.ip(), &headers, PRODUCTION);
 
             let client = WebSocketClient::new(
                 addr,
@@ -514,17 +456,6 @@ async fn connect_scoring_client(
     })
 }
 
-async fn auth_middleware(req: Request, next: Next) -> Result<Response, (StatusCode, &'static str)>
-{
-    match verify_client(req.headers()) {
-        Ok(true) => Ok(next.run(req).await),
-        _ => Err((
-            StatusCode::UPGRADE_REQUIRED,
-            "`Upgrade` header did not include 'websocket'",
-        )),
-    }
-}
-
 impl Server
 {
     pub async fn init(configs: HashMap<String, GameServerConfig>)
@@ -533,6 +464,27 @@ impl Server
         let mut game_servers: HashMap<String, GameServer> = HashMap::new();
 
         // ws_server.db.drop_database();
+
+        let auth = Arc::new(AuthState {
+            pool: ws_server.db.pool.clone(),
+            origins: parse_origins(env!("ALLOWED_ORIGINS")),
+            secure: PRODUCTION,
+            challenges: Default::default(),
+        });
+        let allowed_origins: Vec<HeaderValue> = auth
+            .origins
+            .iter()
+            .map(|origin| origin.parse().expect("ALLOWED_ORIGINS has an invalid entry."))
+            .collect();
+        assert!(!allowed_origins.is_empty(), "ALLOWED_ORIGINS is empty.");
+
+        let session_pool = auth.pool.clone();
+        std::thread::spawn(move || loop {
+            if let Err(e) = session::purge_expired(&session_pool) {
+                error!("Could not delete expired sessions: {}", e);
+            }
+            std::thread::sleep(Duration::from_secs(60 * 60));
+        });
 
         for (id, config) in configs.into_iter() {
             let id = id.clone();
@@ -586,36 +538,31 @@ impl Server
                         .body(serde_json::to_string(&servers).unwrap())
                         .unwrap()
                 }))
-                .route("/create_server", axum::routing::get(move
+                .route("/create_server", axum::routing::post(move
                 |
                     headers: HeaderMap,
-                    jar: CookieJar,
+                    Extension(auth): Extension<Arc<AuthState>>,
                     Query(params): Query<HashMap<String, bool>>,
                     State((_, _)): State<(Arc<AsyncMutex<Server>>, Arc<Mutex<Vec<ServerInfo>>>)>
                 | async move
                 {
                     let private = params.get("private").unwrap_or(&false);
 
-                    let token = match jar.get("token")
+                    let uid = match current_uid(&auth, &headers).await
                     {
-                        Some(t) => t.value(),
-                        None =>
+                        Ok(Some(uid)) => uid,
+                        Ok(None) =>
                         {
                             return Response::builder()
-                                .status(StatusCode::BAD_REQUEST)
-                                .body("Guest users are not allowed to create sandboxes. Please log in with Google.".to_string())
+                                .status(StatusCode::UNAUTHORIZED)
+                                .body("Guests cannot create sandboxes. Please connect a wallet.".to_string())
                                 .unwrap();
                         }
-                    };
-
-                    let uid = match get_token_information(token).await
-                    {
-                        Ok(u) => u,
-                        Err(_) =>
+                        Err(status) =>
                         {
                             return Response::builder()
-                                .status(StatusCode::BAD_REQUEST)
-                                .body("Your Google account is not recognisable. Please contact the developers.".to_string())
+                                .status(status)
+                                .body("Something went wrong. Please try again.".to_string())
                                 .unwrap();
                         }
                     };
@@ -716,113 +663,55 @@ impl Server
                         .body("Invalid UID.".to_string())
                         .unwrap()
                 }))
-                .route("/is_registered", axum::routing::get(move
-                |
-                    jar: CookieJar,
-                    State((server, _)): State<(Arc<AsyncMutex<Server>>, Arc<Mutex<Vec<ServerInfo>>>)>
-                | async move
-                {
-                    let token = match jar.get("token")
-                    {
-                        Some(t) => t.value(),
-                        None =>
-                        {
-                            return Response::builder()
-                                .status(StatusCode::BAD_REQUEST)
-                                .body("Please log in with Google".to_string())
-                                .unwrap();
-                        }
-                    };
-
-                    let uid = match get_token_information(token).await
-                    {
-                        Ok(u) => u,
-                        Err(_) =>
-                        {
-                            return Response::builder()
-                                .status(StatusCode::BAD_REQUEST)
-                                .body("Your Google account is not recognisable. Please contact the developers.".to_string())
-                                .unwrap();
-                        }
-                    };
-
-                    let mut full_server = server.lock_with_timeout().await;
-                    let exists = matches!(full_server.ws_server.db.read_user_by_id(&uid), Ok(Some(_)));
-
-                    Response::builder()
-                        .status(if exists { StatusCode::OK } else { StatusCode::NOT_FOUND })
-                        .body("".to_string())
-                        .unwrap()
-                }))
                 .route("/register", axum::routing::post(move
                 |
-                    jar: CookieJar,
-                    State((server, _)): State<(Arc<AsyncMutex<Server>>, Arc<Mutex<Vec<ServerInfo>>>)>,
+                    headers: HeaderMap,
+                    Extension(auth): Extension<Arc<AuthState>>,
                     Json(body): Json<RegistrationInfo>
                 | async move
                 {
-                    if body.name.len() > 18
+                    let name = body.name.trim().to_string();
+                    if name.is_empty() || name.len() > 18
                     {
                         return Response::builder()
                             .status(StatusCode::BAD_REQUEST)
-                            .body("Name is too long.".to_string())
+                            .body("Names must be 1 to 18 characters long.".to_string())
                             .unwrap();
                     }
 
-                    let token = match jar.get("token")
+                    let uid = match current_uid(&auth, &headers).await
                     {
-                        Some(t) => t.value(),
-                        None =>
+                        Ok(Some(uid)) => uid,
+                        Ok(None) =>
                         {
                             return Response::builder()
-                                .status(StatusCode::BAD_REQUEST)
-                                .body("Please log in with Google".to_string())
+                                .status(StatusCode::UNAUTHORIZED)
+                                .body("Please connect a wallet.".to_string())
+                                .unwrap();
+                        }
+                        Err(status) =>
+                        {
+                            return Response::builder()
+                                .status(status)
+                                .body("Something went wrong. Please try again.".to_string())
                                 .unwrap();
                         }
                     };
 
-                    let uid = match get_token_information(token).await
+                    let registered = auth::blocking(&auth, move |pool|
                     {
-                        Ok(u) => u,
-                        Err(_) =>
+                        DatabaseContext::register_name(pool, &uid, &name)
+                    }).await;
+
+                    Response::builder()
+                        .status(match registered
                         {
-                            return Response::builder()
-                                .status(StatusCode::BAD_REQUEST)
-                                .body("Your Google account is not recognisable. Please contact the developers.".to_string())
-                                .unwrap();
-                        }
-                    };
-
-                    let mut full_server = server.lock_with_timeout().await;
-                    if matches!(full_server.ws_server.db.read_user_by_name(&body.name), Ok(Some(_)))
-                    {
-                        return Response::builder()
-                            .status(StatusCode::CONFLICT)
-                            .body("".to_string())
-                            .unwrap();
-                    }
-
-                    if let Err(x) = full_server.ws_server.db.create_user(UserData
-                    {
-                        id: uid.clone(),
-                        name: body.name.clone(),
-                        elo: [Glicko2Rating::default(); TankCategories::COUNT - 1]
-                    })
-                    {
-                        dbg!(x);
-
-                        Response::builder()
-                            .status(StatusCode::INTERNAL_SERVER_ERROR)
-                            .body("".to_string())
-                            .unwrap()
-                    }
-                    else
-                    {
-                        Response::builder()
-                            .status(StatusCode::OK)
-                            .body("".to_string())
-                            .unwrap()
-                    }
+                            Ok(true) => StatusCode::OK,
+                            Ok(false) => StatusCode::CONFLICT,
+                            Err(status) => status,
+                        })
+                        .body("".to_string())
+                        .unwrap()
                 }))
                 .route("/leaderboard", axum::routing::get(move
                 |
@@ -836,8 +725,16 @@ impl Server
                         .body(serde_json::to_string(&full_server.ws_server.db.leaderboard).unwrap())
                         .unwrap()
                 }))              
-                .layer(tower_http::cors::CorsLayer::very_permissive())
-                .layer(axum::middleware::from_fn(auth_middleware))
+                .merge(auth::routes::router())
+                .layer(axum::middleware::from_fn(require_origin))
+                .layer(Extension(auth))
+                .layer(
+                    tower_http::cors::CorsLayer::new()
+                        .allow_origin(allowed_origins)
+                        .allow_methods([Method::GET, Method::POST])
+                        .allow_headers([CONTENT_TYPE])
+                        .allow_credentials(true),
+                )
                 .with_state(server_state);
 
             let listener =
