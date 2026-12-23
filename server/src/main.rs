@@ -19,6 +19,7 @@ use game::server::{
 };
 use server::Server;
 
+mod auth;
 mod connection;
 mod game;
 mod physics;
