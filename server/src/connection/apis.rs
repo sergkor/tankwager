@@ -1,5 +1,8 @@
 use crate::{
-    auth::session,
+    auth::{
+        account,
+        session,
+    },
     env,
     error,
     game::entity::components::entity_identity::TankCategories,
@@ -107,7 +110,8 @@ impl DatabaseContext
         )
         .expect("Could not ensure the USERS table exists.");
         ensure_unique_names(&mut conn).expect("Could not make player names unique.");
-        session::ensure_tables(&pool).expect("Could not ensure the login tables exist.");
+        account::ensure_table(&pool).expect("Could not ensure the ACCOUNTS table exists.");
+        session::ensure_table(&pool).expect("Could not ensure the SESSIONS table exists.");
 
         DatabaseContext {
             pool,
@@ -365,7 +369,11 @@ pub mod tests
         SETUP.call_once(|| {
             Pool::new(SERVER)
                 .and_then(|pool| pool.get_conn())
-                .and_then(|mut conn| conn.query_drop("CREATE DATABASE IF NOT EXISTS polyfight_test"))
+                .and_then(|mut conn| {
+                    // Starts empty, so changes to the tables always apply.
+                    conn.query_drop("DROP DATABASE IF EXISTS polyfight_test")?;
+                    conn.query_drop("CREATE DATABASE polyfight_test")
+                })
                 .expect("Start the database with `docker start tankwager-mysql`.");
             DatabaseContext::from_url(&url);
         });

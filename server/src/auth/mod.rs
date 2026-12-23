@@ -12,6 +12,7 @@ use std::sync::{
 use crate::error;
 use challenge::ChallengeStore;
 
+pub mod account;
 pub mod challenge;
 pub mod google;
 pub mod request;
@@ -64,7 +65,10 @@ pub async fn current_uid(
 ) -> Result<Option<String>, StatusCode>
 {
     match session::token_from(headers) {
-        Some(token) => blocking(auth, move |pool| session::find_session(pool, &token)).await,
+        Some(token) => {
+            let session = blocking(auth, move |pool| session::find_session(pool, &token)).await?;
+            Ok(session.map(|session| session.uid))
+        }
         None => Ok(None),
     }
 }

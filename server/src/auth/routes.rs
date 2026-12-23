@@ -28,6 +28,10 @@ use std::{
 };
 
 use super::{
+    account::{
+        self,
+        Login,
+    },
     blocking,
     current_uid,
     request::allowed_origin,
@@ -129,7 +133,7 @@ async fn verify(
     }
 
     let (token, user) = blocking(&auth, move |pool| {
-        let uid = session::find_or_create_account(pool, &signer)?;
+        let uid = account::log_in(pool, &Login::Wallet(signer))?;
         let token = session::create_session(pool, &uid, SESSION_LIFETIME)?;
         let name = find_name(pool, &uid)?;
         Ok((token, UserResponse { uid, name }))

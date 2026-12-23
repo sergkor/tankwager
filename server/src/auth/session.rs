@@ -18,46 +18,30 @@ pub const COOKIE_NAME: &str = "session";
 /// Seven days, in seconds.
 pub const SESSION_LIFETIME: i64 = 604_800;
 
+/// A logged-in player.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Session
+{
+    pub uid: String,
+    /// Players without a wallet can only play in the arena.
+    pub has_wallet: bool,
+}
+
 /// Only hashes are stored, so a leaked database cannot be used to log in.
 fn hash(token: &str) -> String
 {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
-pub fn ensure_tables(pool: &Pool) -> mysql::Result<()>
+pub fn ensure_table(pool: &Pool) -> mysql::Result<()>
 {
-    let mut conn = pool.get_conn()?;
-    conn.query_drop(
-        "CREATE TABLE IF NOT EXISTS ACCOUNTS (
-            wallet CHAR(42) PRIMARY KEY,
-            uid CHAR(32) UNIQUE NOT NULL,
-            created_at DATETIME NOT NULL
-        )",
-    )?;
-    conn.query_drop(
+    pool.get_conn()?.query_drop(
         "CREATE TABLE IF NOT EXISTS SESSIONS (
             token_hash CHAR(64) PRIMARY KEY,
             uid CHAR(32) NOT NULL,
             expires_at DATETIME NOT NULL
         )",
     )
-}
-
-/// Returns the player ID for a lowercase wallet address, creating it on first login.
-pub fn find_or_create_account(pool: &Pool, wallet: &str) -> mysql::Result<String>
-{
-    let mut conn = pool.get_conn()?;
-    // `wallet = wallet` changes nothing, so simultaneous first logins share one account.
-    conn.exec_drop(
-        "INSERT INTO ACCOUNTS (wallet, uid, created_at) VALUES (:wallet, :uid, UTC_TIMESTAMP())
-         ON DUPLICATE KEY UPDATE wallet = wallet",
-        params! { "wallet" => wallet, "uid" => random_hex::<16>() },
-    )?;
-    let uid = conn.exec_first(
-        "SELECT uid FROM ACCOUNTS WHERE wallet = :wallet",
-        params! { "wallet" => wallet },
-    )?;
-    Ok(uid.expect("The account was just inserted."))
 }
 
 /// Creates a session lasting `lifetime` seconds and returns its token.
@@ -72,13 +56,15 @@ pub fn create_session(pool: &Pool, uid: &str, lifetime: i64) -> mysql::Result<St
     Ok(token)
 }
 
-/// Returns the player ID of a session that exists and has not expired.
-pub fn find_session(pool: &Pool, token: &str) -> mysql::Result<Option<String>>
+/// Finds a session that has not expired and whose account still exists.
+pub fn find_session(pool: &Pool, token: &str) -> mysql::Result<Option<Session>>
 {
-    pool.get_conn()?.exec_first(
-        "SELECT uid FROM SESSIONS WHERE token_hash = :hash AND expires_at > UTC_TIMESTAMP()",
+    let row: Option<(String, bool)> = pool.get_conn()?.exec_first(
+        "SELECT a.uid, a.wallet IS NOT NULL FROM SESSIONS s JOIN ACCOUNTS a ON a.uid = s.uid
+         WHERE s.token_hash = :hash AND s.expires_at > UTC_TIMESTAMP()",
         params! { "hash" => hash(token) },
-    )
+    )?;
+    Ok(row.map(|(uid, has_wallet)| Session { uid, has_wallet }))
 }
 
 pub fn revoke_session(pool: &Pool, token: &str) -> mysql::Result<()>
@@ -119,7 +105,13 @@ pub fn token_from(headers: &HeaderMap) -> Option<String>
 mod tests
 {
     use super::*;
-    use crate::connection::apis::tests::test_pool;
+    use crate::{
+        auth::account::{
+            self,
+            Login,
+        },
+        connection::apis::tests::test_pool,
+    };
 
     #[test]
     fn cookies_are_locked_down_and_round_trip()
@@ -139,24 +131,15 @@ mod tests
 
     #[test]
     #[ignore = "needs the local MySQL container"]
-    fn a_wallet_keeps_one_account()
-    {
-        let pool = test_pool();
-        let (a, b) = (random_hex::<20>(), random_hex::<20>());
-        let first = find_or_create_account(&pool, &format!("0x{a}")).unwrap();
-        assert_eq!(find_or_create_account(&pool, &format!("0x{a}")).unwrap(), first);
-        assert_ne!(find_or_create_account(&pool, &format!("0x{b}")).unwrap(), first);
-    }
-
-    #[test]
-    #[ignore = "needs the local MySQL container"]
     fn sessions_can_be_revoked_and_expire()
     {
         let pool = test_pool();
-        let uid = random_hex::<16>();
+        let login = Login::Wallet(format!("0x{}", random_hex::<20>()));
+        let uid = account::log_in(&pool, &login).unwrap();
 
         let token = create_session(&pool, &uid, SESSION_LIFETIME).unwrap();
-        assert_eq!(find_session(&pool, &token).unwrap(), Some(uid.clone()));
+        let session = find_session(&pool, &token).unwrap().unwrap();
+        assert_eq!((session.uid, session.has_wallet), (uid.clone(), true));
         assert_eq!(find_session(&pool, "wrong").unwrap(), None);
         revoke_session(&pool, &token).unwrap();
         assert_eq!(find_session(&pool, &token).unwrap(), None);
