@@ -11,6 +11,8 @@ use std::sync::{
 
 use crate::error;
 use challenge::ChallengeStore;
+use google::Google;
+use session::Session;
 
 pub mod account;
 pub mod challenge;
@@ -28,6 +30,8 @@ pub struct AuthState
     /// Whether cookies are restricted to HTTPS.
     pub secure: bool,
     pub challenges: Mutex<ChallengeStore>,
+    /// `None` when Google login is not configured.
+    pub google: Option<Google>,
 }
 
 /// `N` cryptographically random bytes, as hex.
@@ -58,18 +62,29 @@ where
     }
 }
 
-/// The player ID of the request's session, or `None` for guests.
-pub async fn current_uid(
+/// The request's session, or `None` for guests.
+pub async fn current_session(
     auth: &Arc<AuthState>,
     headers: &HeaderMap,
-) -> Result<Option<String>, StatusCode>
+) -> Result<Option<Session>, StatusCode>
 {
     match session::token_from(headers) {
-        Some(token) => {
-            let session = blocking(auth, move |pool| session::find_session(pool, &token)).await?;
-            Ok(session.map(|session| session.uid))
-        }
+        Some(token) => blocking(auth, move |pool| session::find_session(pool, &token)).await,
         None => Ok(None),
+    }
+}
+
+/// The player ID of the request's session. Fails unless the player has linked a wallet.
+pub async fn require_wallet(
+    auth: &Arc<AuthState>,
+    headers: &HeaderMap,
+) -> Result<String, (StatusCode, &'static str)>
+{
+    match current_session(auth, headers).await {
+        Ok(Some(session)) if session.has_wallet => Ok(session.uid),
+        Ok(Some(_)) => Err((StatusCode::FORBIDDEN, "Connect a wallet to unlock this.")),
+        Ok(None) => Err((StatusCode::UNAUTHORIZED, "Connect a wallet to unlock this.")),
+        Err(status) => Err((status, "Something went wrong. Please try again.")),
     }
 }
 

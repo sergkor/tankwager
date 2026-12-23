@@ -30,10 +30,11 @@ use std::{
 use super::{
     account::{
         self,
+        LinkOutcome,
         Login,
     },
     blocking,
-    current_uid,
+    current_session,
     request::allowed_origin,
     session::{
         self,
@@ -64,6 +65,30 @@ struct VerifyRequest
 {
     nonce: String,
     signature: String,
+    /// Adds the wallet to the current account instead of logging in.
+    #[serde(default)]
+    link: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct GoogleRequest
+{
+    token: String,
+    /// Adds the Google login to the current account instead of logging in.
+    #[serde(default)]
+    link: bool,
+}
+
+#[derive(serde::Serialize)]
+struct ConfigResponse
+{
+    google_client_id: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+struct GoogleNonceResponse
+{
+    nonce: String,
 }
 
 #[derive(serde::Serialize)]
@@ -72,6 +97,8 @@ struct UserResponse
     uid: String,
     /// `None` until the player registers a name.
     name: Option<String>,
+    has_wallet: bool,
+    has_google: bool,
 }
 
 pub fn router<S>() -> Router<S>
@@ -79,16 +106,96 @@ where
     S: Clone + Send + Sync + 'static,
 {
     Router::new()
+        .route("/auth/config", get(config))
+        .route("/auth/google/nonce", post(google_nonce))
+        .route("/auth/google", post(google))
         .route("/auth/nonce", post(nonce))
         .route("/auth/verify", post(verify))
         .route("/auth/me", get(me))
         .route("/auth/logout", post(logout))
 }
 
-fn find_name(pool: &Pool, uid: &str) -> mysql::Result<Option<String>>
+fn find_user(pool: &Pool, uid: &str) -> mysql::Result<Option<UserResponse>>
 {
-    pool.get_conn()?
-        .exec_first("SELECT name FROM USERS WHERE id = :uid", params! { "uid" => uid })
+    let row: Option<(String, Option<String>, bool, bool)> = pool.get_conn()?.exec_first(
+        "SELECT a.uid, u.name, a.wallet IS NOT NULL, a.google_id IS NOT NULL
+         FROM ACCOUNTS a LEFT JOIN USERS u ON u.id = a.uid WHERE a.uid = :uid",
+        params! { "uid" => uid },
+    )?;
+    Ok(row.map(|(uid, name, has_wallet, has_google)| UserResponse {
+        uid,
+        name,
+        has_wallet,
+        has_google,
+    }))
+}
+
+/// Logs in or links a verified login, and replaces the browser's session.
+async fn finish(
+    auth: &Arc<AuthState>,
+    headers: &HeaderMap,
+    login: Login,
+    link: bool,
+) -> Result<Response, StatusCode>
+{
+    let old_token = session::token_from(headers);
+    let current = match (link, current_session(auth, headers).await?) {
+        (true, None) => return Err(StatusCode::UNAUTHORIZED),
+        (true, Some(session)) => Some(session.uid),
+        (false, _) => None,
+    };
+
+    let result = blocking(auth, move |pool| {
+        let uid = match current {
+            None => account::log_in(pool, &login)?,
+            Some(current) => match account::link(pool, &current, &login)? {
+                LinkOutcome::Linked(uid) => uid,
+                LinkOutcome::Conflict => return Ok(Err(StatusCode::CONFLICT)),
+                LinkOutcome::NoAccount => return Ok(Err(StatusCode::UNAUTHORIZED)),
+            },
+        };
+        if let Some(old_token) = old_token {
+            session::revoke_session(pool, &old_token)?;
+        }
+        let token = session::create_session(pool, &uid, SESSION_LIFETIME)?;
+        Ok(find_user(pool, &uid)?
+            .map(|user| (token, user))
+            .ok_or(StatusCode::UNAUTHORIZED))
+    })
+    .await?;
+    let (token, user) = result?;
+
+    let cookie = session::cookie(&token, SESSION_LIFETIME, auth.secure);
+    Ok(([(SET_COOKIE, cookie)], Json(user)).into_response())
+}
+
+async fn config(Extension(auth): Extension<Arc<AuthState>>) -> Json<ConfigResponse>
+{
+    Json(ConfigResponse {
+        google_client_id: auth.google.as_ref().map(|google| google.client_id.clone()),
+    })
+}
+
+async fn google_nonce(
+    Extension(auth): Extension<Arc<AuthState>>,
+) -> Result<Json<GoogleNonceResponse>, StatusCode>
+{
+    let google = auth.google.as_ref().ok_or(StatusCode::NOT_FOUND)?;
+    let nonce = google.nonces.lock().unwrap().issue(Instant::now(), |_| ());
+    nonce
+        .map(|nonce| Json(GoogleNonceResponse { nonce }))
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)
+}
+
+async fn google(
+    Extension(auth): Extension<Arc<AuthState>>,
+    headers: HeaderMap,
+    Json(body): Json<GoogleRequest>,
+) -> Result<Response, StatusCode>
+{
+    let google = auth.google.as_ref().ok_or(StatusCode::NOT_FOUND)?;
+    let id = google.log_in(&body.token).await?;
+    finish(&auth, &headers, Login::Google(id), body.link).await
 }
 
 async fn nonce(
@@ -117,6 +224,7 @@ async fn nonce(
 
 async fn verify(
     Extension(auth): Extension<Arc<AuthState>>,
+    headers: HeaderMap,
     Json(body): Json<VerifyRequest>,
 ) -> Result<Response, StatusCode>
 {
@@ -132,16 +240,7 @@ async fn verify(
         return Err(StatusCode::UNAUTHORIZED);
     }
 
-    let (token, user) = blocking(&auth, move |pool| {
-        let uid = account::log_in(pool, &Login::Wallet(signer))?;
-        let token = session::create_session(pool, &uid, SESSION_LIFETIME)?;
-        let name = find_name(pool, &uid)?;
-        Ok((token, UserResponse { uid, name }))
-    })
-    .await?;
-
-    let cookie = session::cookie(&token, SESSION_LIFETIME, auth.secure);
-    Ok(([(SET_COOKIE, cookie)], Json(user)).into_response())
+    finish(&auth, &headers, Login::Wallet(signer), body.link).await
 }
 
 async fn me(
@@ -149,15 +248,13 @@ async fn me(
     headers: HeaderMap,
 ) -> Result<Json<UserResponse>, StatusCode>
 {
-    let uid = current_uid(&auth, &headers)
+    let session = current_session(&auth, &headers)
         .await?
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    let user = blocking(&auth, move |pool| {
-        let name = find_name(pool, &uid)?;
-        Ok(UserResponse { uid, name })
-    })
-    .await?;
-    Ok(Json(user))
+    blocking(&auth, move |pool| find_user(pool, &session.uid))
+        .await?
+        .map(Json)
+        .ok_or(StatusCode::UNAUTHORIZED)
 }
 
 async fn logout(
@@ -178,8 +275,13 @@ mod tests
     use super::*;
     use crate::{
         auth::{
+            google::tests::{
+                google_token,
+                test_google,
+            },
             random_hex,
             request::require_origin,
+            require_wallet,
             signature::tests::sign,
         },
         connection::apis::tests::test_pool,
@@ -207,6 +309,7 @@ mod tests
             origins: vec![ORIGIN.to_string()],
             secure: false,
             challenges: Default::default(),
+            google: Some(test_google()),
         });
         router().layer(from_fn(require_origin)).layer(Extension(auth))
     }
@@ -308,5 +411,107 @@ mod tests
         let (status, ..) =
             send(&app, "POST", "/auth/nonce", "https://evil.example", "", body).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+
+    async fn google_login(app: &Router, sub: &str, cookie: &str, link: bool) -> (StatusCode, String, Value)
+    {
+        let (status, _, body) =
+            send(app, "POST", "/auth/google/nonce", ORIGIN, "", json!({})).await;
+        assert_eq!(status, StatusCode::OK);
+        let token = google_token(sub, body["nonce"].as_str().unwrap());
+        let body = json!({ "token": token, "link": link });
+        send(app, "POST", "/auth/google", ORIGIN, cookie, body).await
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the local MySQL container"]
+    async fn google_players_can_link_a_wallet()
+    {
+        let (app, key, sub) = (app(), random_key(), random_hex::<10>());
+        let (status, set_cookie, user) = google_login(&app, &sub, "", false).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!((&user["has_wallet"], &user["has_google"]), (&json!(false), &json!(true)));
+        let old_cookie = set_cookie.split(';').next().unwrap();
+
+        let mut login = signed_login(&app, &key).await;
+        login["link"] = json!(true);
+        let (status, set_cookie, linked) =
+            send(&app, "POST", "/auth/verify", ORIGIN, old_cookie, login).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!((&linked["uid"], &linked["has_wallet"]), (&user["uid"], &json!(true)));
+
+        // The old session is replaced.
+        let cookie = set_cookie.split(';').next().unwrap();
+        let (status, ..) = send(&app, "GET", "/auth/me", ORIGIN, old_cookie, json!({})).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, ..) = send(&app, "GET", "/auth/me", ORIGIN, cookie, json!({})).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (_, _, later) = google_login(&app, &sub, "", false).await;
+        assert_eq!(later["uid"], user["uid"]);
+        let (status, ..) = google_login(&app, &random_hex::<10>(), cookie, true).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the local MySQL container"]
+    async fn google_tokens_work_once_and_linking_needs_a_session()
+    {
+        let app = app();
+        let (_, _, body) = send(&app, "POST", "/auth/google/nonce", ORIGIN, "", json!({})).await;
+        let token = google_token("1", body["nonce"].as_str().unwrap());
+        for expected in [StatusCode::OK, StatusCode::UNAUTHORIZED] {
+            let body = json!({ "token": token });
+            let (status, ..) = send(&app, "POST", "/auth/google", ORIGIN, "", body).await;
+            assert_eq!(status, expected);
+        }
+
+        let (status, set_cookie, _) = google_login(&app, "1", "", true).await;
+        assert_eq!((status, set_cookie.as_str()), (StatusCode::UNAUTHORIZED, ""));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the local MySQL container"]
+    async fn only_players_with_a_wallet_are_unlocked()
+    {
+        let auth = Arc::new(AuthState {
+            pool: test_pool(),
+            origins: Vec::new(),
+            secure: false,
+            challenges: Default::default(),
+            google: None,
+        });
+        let logins = [
+            (Login::Google(random_hex::<10>()), Some(StatusCode::FORBIDDEN)),
+            (Login::Wallet(format!("0x{}", random_hex::<20>())), None),
+        ];
+        let mut headers = HeaderMap::new();
+        let guest = require_wallet(&auth, &headers).await;
+        assert_eq!(guest.unwrap_err().0, StatusCode::UNAUTHORIZED);
+        for (login, refused) in logins {
+            let uid = account::log_in(&auth.pool, &login).unwrap();
+            let token = session::create_session(&auth.pool, &uid, 60).unwrap();
+            headers.insert("cookie", format!("session={token}").parse().unwrap());
+            let result = require_wallet(&auth, &headers).await;
+            assert_eq!(result.err().map(|(status, _)| status), refused);
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the local MySQL container"]
+    async fn google_login_can_be_turned_off()
+    {
+        let auth = Arc::new(AuthState {
+            pool: test_pool(),
+            origins: vec![ORIGIN.to_string()],
+            secure: false,
+            challenges: Default::default(),
+            google: None,
+        });
+        let app = router().layer(from_fn(require_origin)).layer(Extension(auth));
+        let (_, _, config) = send(&app, "GET", "/auth/config", ORIGIN, "", json!({})).await;
+        assert_eq!(config, json!({ "google_client_id": null }));
+        let (status, ..) = send(&app, "POST", "/auth/google/nonce", ORIGIN, "", json!({})).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 }

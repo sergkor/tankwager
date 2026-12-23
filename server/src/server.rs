@@ -77,12 +77,18 @@ use tokio::sync::Mutex as AsyncMutex;
 use crate::{
     auth::{
         self,
-        current_uid,
+        current_session,
+        google::{
+            self,
+            Google,
+        },
+        optional_setting,
         request::{
             client_ip,
             parse_origins,
             require_origin,
         },
+        require_wallet,
         session,
         AuthState,
     },
@@ -360,15 +366,9 @@ async fn connect_1v1_client(
     let uri = req.uri().to_string();
     let id = query.0.id;
 
-    let uid = match current_uid(&auth, &headers).await {
-        Ok(Some(uid)) => uid,
-        Ok(None) => {
-            return Response::builder()
-                .status(StatusCode::UNAUTHORIZED)
-                .body("You need to be logged in to play 1v1.".into())
-                .unwrap()
-        }
-        Err(status) => return status.into_response(),
+    let uid = match require_wallet(&auth, &headers).await {
+        Ok(uid) => uid,
+        Err(refusal) => return refusal.into_response(),
     };
 
     ws.on_upgrade(move |socket| wss::incoming_1v1_connection(socket, server.clone(), uid))
@@ -390,8 +390,9 @@ async fn connect_scoring_client(
     let uri = req.uri().to_string();
     let id = query.0.id;
 
-    let uid = match current_uid(&auth, &headers).await {
-        Ok(uid) => uid.unwrap_or_default(),
+    let (uid, has_wallet) = match current_session(&auth, &headers).await {
+        Ok(Some(session)) => (session.uid, session.has_wallet),
+        Ok(None) => (String::new(), false),
         Err(status) => return status.into_response(),
     };
 
@@ -407,6 +408,16 @@ async fn connect_scoring_client(
 
         if let Some(game_server) = full_server.game_servers.get_mut(&id.to_string()) {
             let max_player_count = game_server.config.max_players as usize;
+
+            // Sandboxes have a host; the arena does not. Ranked matches check their players below.
+            if game_server.host_uid.is_some() && !has_wallet {
+                let status = if uid.is_empty() {
+                    StatusCode::UNAUTHORIZED
+                } else {
+                    StatusCode::FORBIDDEN
+                };
+                return (status, "Connect a wallet to unlock this.").into_response();
+            }
 
             if game_server.player_count >= max_player_count as u32 {
                 return Response::builder()
@@ -465,11 +476,17 @@ impl Server
 
         // ws_server.db.drop_database();
 
+        let settings = std::fs::read_to_string("tokens.txt").expect("Unable to read tokens.txt.");
+        let google = optional_setting(&settings, "GOOGLE_CLIENT_ID").map(|client_id| {
+            let test_keys = optional_setting(&settings, "GOOGLE_KEYS_URL").filter(|_| !PRODUCTION);
+            Google::new(client_id, test_keys.unwrap_or(google::KEYS_URL.to_string()))
+        });
         let auth = Arc::new(AuthState {
             pool: ws_server.db.pool.clone(),
             origins: parse_origins(env!("ALLOWED_ORIGINS")),
             secure: PRODUCTION,
             challenges: Default::default(),
+            google,
         });
         let allowed_origins: Vec<HeaderValue> = auth
             .origins
@@ -548,21 +565,14 @@ impl Server
                 {
                     let private = params.get("private").unwrap_or(&false);
 
-                    let uid = match current_uid(&auth, &headers).await
+                    let uid = match require_wallet(&auth, &headers).await
                     {
-                        Ok(Some(uid)) => uid,
-                        Ok(None) =>
-                        {
-                            return Response::builder()
-                                .status(StatusCode::UNAUTHORIZED)
-                                .body("Guests cannot create sandboxes. Please connect a wallet.".to_string())
-                                .unwrap();
-                        }
-                        Err(status) =>
+                        Ok(uid) => uid,
+                        Err((status, message)) =>
                         {
                             return Response::builder()
                                 .status(status)
-                                .body("Something went wrong. Please try again.".to_string())
+                                .body(message.to_string())
                                 .unwrap();
                         }
                     };
@@ -679,21 +689,14 @@ impl Server
                             .unwrap();
                     }
 
-                    let uid = match current_uid(&auth, &headers).await
+                    let uid = match require_wallet(&auth, &headers).await
                     {
-                        Ok(Some(uid)) => uid,
-                        Ok(None) =>
-                        {
-                            return Response::builder()
-                                .status(StatusCode::UNAUTHORIZED)
-                                .body("Please connect a wallet.".to_string())
-                                .unwrap();
-                        }
-                        Err(status) =>
+                        Ok(uid) => uid,
+                        Err((status, message)) =>
                         {
                             return Response::builder()
                                 .status(status)
-                                .body("Something went wrong. Please try again.".to_string())
+                                .body(message.to_string())
                                 .unwrap();
                         }
                     };
