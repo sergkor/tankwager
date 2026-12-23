@@ -1,6 +1,7 @@
 use crate::{
     auth::{
         account,
+        optional_setting,
         session,
     },
     env,
@@ -75,20 +76,32 @@ fn ensure_unique_names(conn: &mut PooledConn) -> mysql::Result<()>
     Ok(())
 }
 
+/// Builds the database address from the contents of `tokens.txt`.
+/// Production needs its own user, so a leaked password does not open the whole MySQL server.
+fn database_url(settings: &str, production: bool) -> Result<String, &'static str>
+{
+    let address = optional_setting(settings, "MYSQL_IP").ok_or("Set MYSQL_IP in tokens.txt.")?;
+    let password =
+        optional_setting(settings, "MYSQL_PASSWORD").ok_or("Set MYSQL_PASSWORD in tokens.txt.")?;
+    let user = optional_setting(settings, "MYSQL_USER").unwrap_or("root".to_string());
+    if production && user == "root" {
+        return Err("Set MYSQL_USER in tokens.txt to a MySQL user other than root.");
+    }
+
+    let database = if production {
+        "tankwager_prod"
+    } else {
+        "tankwager_dev"
+    };
+    Ok(format!("mysql://{user}:{password}@{address}/{database}"))
+}
+
 impl DatabaseContext
 {
     pub fn new() -> Self
     {
-        let url = format!(
-            "mysql://root:{}@{}/{}",
-            env!("MYSQL_PASSWORD"),
-            env!("MYSQL_IP"),
-            if PRODUCTION {
-                "tankwager_prod"
-            } else {
-                "tankwager_dev"
-            }
-        );
+        let settings = std::fs::read_to_string("tokens.txt").expect("Unable to read tokens.txt.");
+        let url = database_url(&settings, PRODUCTION).unwrap_or_else(|e| panic!("{e}"));
         Self::from_url(&url)
     }
 
@@ -356,6 +369,27 @@ pub static PROXY_DETECTOR: LazyLock<ProxyDetector> = LazyLock::new(ProxyDetector
 pub mod tests
 {
     use super::*;
+
+    #[test]
+    fn production_needs_its_own_database_user()
+    {
+        let settings = "MYSQL_IP= 127.0.0.1:3306\nMYSQL_PASSWORD= abc\n";
+        let with_user = |user: &str| format!("{settings}MYSQL_USER= {user}\n");
+
+        assert_eq!(
+            database_url(&with_user("tankwager"), true).unwrap(),
+            "mysql://tankwager:abc@127.0.0.1:3306/tankwager_prod"
+        );
+        assert!(database_url(settings, true).is_err());
+        assert!(database_url(&with_user("root"), true).is_err());
+
+        // Local containers only have root.
+        assert_eq!(
+            database_url(settings, false).unwrap(),
+            "mysql://root:abc@127.0.0.1:3306/tankwager_dev"
+        );
+        assert!(database_url("MYSQL_USER= tankwager\n", true).is_err());
+    }
     use crate::auth::random_hex;
     use std::sync::Once;
 

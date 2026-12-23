@@ -86,7 +86,7 @@ EOF
 
 | Setting | Local value |
 |---|---|
-| `MYSQL_IP`, `MYSQL_PASSWORD` | Must match the container above |
+| `MYSQL_IP`, `MYSQL_PASSWORD` | Must match the container above. `MYSQL_USER` is not needed locally, where it defaults to `root` |
 | `ALLOWED_ORIGINS` | Sites players may log in from, separated by commas |
 | `PROXY_API_KEY` | Must be present, but any text works locally |
 | `GOOGLE_CLIENT_ID` | Empty hides Google login. See [Google login](#google-login) to turn it on |
@@ -186,7 +186,7 @@ To try a 1v1 by hand, log in with a different wallet in a second browser profile
 
 ### Google login
 
-1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create an OAuth client of type **Web application**.
+1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create an OAuth client of type **Web application**. If you have no project yet, first follow steps 1 and 2 of "Google login" in [DEPLOYMENT.md](DEPLOYMENT.md#google-login).
 2. Under **Authorized JavaScript origins**, add `http://localhost` and `http://localhost:3000`. No redirect address or client secret is needed.
 3. Set `GOOGLE_CLIENT_ID` in `server/tokens.txt` to the client ID, remove any `GOOGLE_KEYS_URL` line, and restart the server.
 4. Open <http://localhost:3000> (not `127.0.0.1`), click **Sign in with Google** and use Google's button. **New** and **1v1** stay locked.

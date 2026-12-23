@@ -33,20 +33,20 @@ Every push to `gh-pages` that changes the client runs `.github/workflows/pages.y
 
 1. Set `PRODUCTION` to `true` in `server/src/utils/config.rs`. It selects the `tankwager_prod` database and restricts login cookies to HTTPS.
 2. Set up the database, as described in [the next section](#mysql-database).
-3. Set these in `server/tokens.txt`, along with `MYSQL_IP`, `MYSQL_PASSWORD` and `PROXY_API_KEY`:
+3. Set these in `server/tokens.txt`, along with `MYSQL_IP`, `MYSQL_USER`, `MYSQL_PASSWORD` and `PROXY_API_KEY`:
 
    ```
    ALLOWED_ORIGINS= https://tankwager.win
    GOOGLE_CLIENT_ID= <your client ID, or empty to hide Google login>
    ```
 
-4. For Google login, add `https://tankwager.win` to the OAuth client's JavaScript origins. The server needs outbound access to `www.googleapis.com`.
+4. For Google login, create a client ID as described in [Google login](#google-login).
 5. Set up the nginx proxy, as described in [nginx proxy](#nginx-proxy).
 6. Open port 443 and block 8081 in the firewall, because the server listens on all interfaces.
 
 ## MySQL database
 
-The game server works only with MySQL (tested with 8.4), not Microsoft SQL Server. It logs in as MySQL's `root` user, so give it its own MySQL in a Docker container rather than sharing one with other sites.
+The game server works only with MySQL (tested with 8.4), not Microsoft SQL Server. It logs in as the user `tankwager`, which can only use the `tankwager_prod` database. In production the server refuses to start as `root`. MySQL runs in its own Docker container, separate from any other sites on the VPS.
 
 These commands are for Debian or Ubuntu. MySQL needs about 1 GB of free memory.
 
@@ -59,18 +59,23 @@ These commands are for Debian or Ubuntu. MySQL needs about 1 GB of free memory.
 
    If the second command lists a listener, another MySQL is already running, often one from a hosting control panel. Leave it alone and use `127.0.0.1:3307:3306` in step 3 and `127.0.0.1:3307` in step 4.
 
-2. Create a random password. Do this only once, because MySQL keeps the password it was first started with:
+2. Create random passwords for `root` and `tankwager`. Do this only once, because MySQL keeps the ones it was first started with:
 
    ```sh
    sudo install -d -m 700 /etc/tankwager
    sudo install -m 600 /dev/null /etc/tankwager/mysql.env
-   printf 'MYSQL_ROOT_PASSWORD=%s\nMYSQL_DATABASE=tankwager_prod\n' "$(openssl rand -hex 32)" \
-     | sudo tee /etc/tankwager/mysql.env >/dev/null
+   sudo tee /etc/tankwager/mysql.env >/dev/null <<EOF
+   MYSQL_ROOT_PASSWORD=$(openssl rand -hex 32)
+   MYSQL_DATABASE=tankwager_prod
+   MYSQL_USER=tankwager
+   MYSQL_PASSWORD=$(openssl rand -hex 32)
+   EOF
+   sudo sed -i 's/^ *//' /etc/tankwager/mysql.env
    ```
 
-   If you choose your own password, use only letters and digits. Other characters can break the connection address.
+   `root` is only for backups and maintenance. If you choose your own passwords, use only letters and digits. Other characters can break the connection address.
 
-3. Start MySQL. It restarts by itself after a crash or reboot, and keeps its data in the `tankwager-mysql-data` volume:
+3. Start MySQL. On the first start it creates the database and the `tankwager` user. It restarts by itself after a crash or reboot, and keeps its data in the `tankwager-mysql-data` volume:
 
    ```sh
    sudo docker run -d --name tankwager-mysql \
@@ -83,14 +88,15 @@ These commands are for Debian or Ubuntu. MySQL needs about 1 GB of free memory.
 
    Keep `127.0.0.1:` in the port. Without it, Docker opens MySQL to the internet, even if the firewall blocks the port.
 
-4. Print the password line and copy it into `server/tokens.txt`, next to the address:
+4. Print the user and password lines and copy them into `server/tokens.txt`, next to the address:
 
    ```sh
-   sudo sed -n 's/^MYSQL_ROOT_PASSWORD=/MYSQL_PASSWORD= /p' /etc/tankwager/mysql.env
+   sudo sed -nE 's/^(MYSQL_USER|MYSQL_PASSWORD)=/\1= /p' /etc/tankwager/mysql.env
    ```
 
    ```
    MYSQL_IP= 127.0.0.1:3306
+   MYSQL_USER= tankwager
    MYSQL_PASSWORD= <the password>
    ```
 
@@ -103,6 +109,21 @@ These commands are for Debian or Ubuntu. MySQL needs about 1 GB of free memory.
    ```
 
    Expected: `ACCOUNTS`, `SESSIONS` and `USERS`.
+
+### Switching an existing database from root
+
+If MySQL was already set up with only `root`, add the user without losing data. This prints the two lines for `server/tokens.txt`:
+
+```sh
+PASSWORD=$(openssl rand -hex 32)
+sudo docker exec -i tankwager-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot' <<EOF
+CREATE USER 'tankwager'@'%' IDENTIFIED BY '$PASSWORD';
+GRANT ALL PRIVILEGES ON tankwager_prod.* TO 'tankwager'@'%';
+EOF
+printf 'MYSQL_USER= tankwager\nMYSQL_PASSWORD= %s\n' "$PASSWORD"
+```
+
+Replace the old `MYSQL_PASSWORD` line, then rebuild and restart the game server.
 
 ### Backups
 
@@ -141,8 +162,66 @@ sudo gunzip -c /var/backups/tankwager/<date>.sql.gz \
 | Symptom | Fix |
 |---|---|
 | `Could not initialise database connection` or `Could not get connection from pool` | MySQL is still starting, or the address in `server/tokens.txt` is wrong. Check `sudo docker logs tankwager-mysql`. |
-| `Access denied for user 'root'` | The password in `server/tokens.txt` differs from the one MySQL was first started with. |
+| `Access denied for user 'tankwager'` | The user does not exist, or the password in `server/tokens.txt` differs from the one MySQL was first started with. |
+| `Set MYSQL_USER in tokens.txt to a MySQL user other than root.` | Add `MYSQL_USER= tankwager` to `server/tokens.txt`. |
 | `Unknown database 'tankwager_dev'` | The server was built with `PRODUCTION` set to `false`. |
+
+## Google login
+
+Google login is optional: with an empty `GOOGLE_CLIENT_ID`, the button is hidden. It needs a client ID from Google, which is free. The ID is public, not a secret.
+
+1. Open the [Google Cloud console](https://console.cloud.google.com/), sign in with the account that should own the game, and create a project, for example `tankwager`.
+
+2. Open **Google Auth Platform** ([direct link](https://console.cloud.google.com/auth/overview)), choose **Get started** and fill in:
+
+   | Field | Value |
+   |---|---|
+   | App name | `Tankwager` |
+   | User support email | An address you are happy for players to see |
+   | Audience | **External** |
+   | Contact information | Your email, for messages from Google |
+
+3. On the **Branding** page, set the home page to `https://tankwager.win` and add `tankwager.win` as an authorized domain. Google also asks for a privacy policy link on the same domain. The game does not have that page yet.
+
+4. Leave the **Data Access** page as it is. The game uses only basic sign-in and stores only Google's account ID, so no extra scopes are needed.
+
+5. On the **Clients** page, choose **Create client**:
+   - **Application type:** Web application
+   - **Name:** `Tankwager website`
+   - **Authorized JavaScript origins:** `https://tankwager.win`, with no path or slash at the end
+   - **Authorized redirect URIs:** leave empty
+
+   Copy the client ID, which ends in `.apps.googleusercontent.com`. Ignore the client secret: the game does not use it.
+
+6. On the **Audience** page, choose **Publish app**. While the status is **Testing**, sign-in is meant only for the test users you list there. Google may ask you to verify the brand before it shows your app name and logo.
+
+7. On the VPS, set the ID in `server/tokens.txt`, make sure there is no `GOOGLE_KEYS_URL` line, and restart the game server:
+
+   ```
+   GOOGLE_CLIENT_ID= 1234567890-abc123.apps.googleusercontent.com
+   ```
+
+8. Check that the server uses it and can reach Google's keys. Run the second command on the VPS:
+
+   ```sh
+   curl https://api.tankwager.win/auth/config
+   curl -s -o /dev/null -w '%{http_code}\n' https://www.googleapis.com/oauth2/v3/certs
+   ```
+
+   The first should show your client ID, and the second `200`.
+
+9. Open <https://tankwager.win>, click **Sign in with Google** and use Google's button. **Log out** appears, while **New** and **1v1** stay locked until you connect a wallet.
+
+For local testing, create a second client in the same project with the origins `http://localhost` and `http://localhost:3000`, so the live client does not accept local addresses. Then follow "Google login" in [LOCAL_SETUP.md](LOCAL_SETUP.md#google-login).
+
+| Symptom | Fix |
+|---|---|
+| The Google button is missing | `GOOGLE_CLIENT_ID` is empty or the server was not restarted. Check `/auth/config`. |
+| Google reports `origin_mismatch` or that the origin is not allowed | The origin must be exactly `https://tankwager.win`. Changes can take from 5 minutes to a few hours. |
+| Google says access is blocked or the app is being tested | Publish the app on the **Audience** page, or add the player as a test user. |
+| "Could not load Google sign-in" | An ad blocker or privacy extension is blocking `accounts.google.com`. |
+| "Could not log in. Please try again." and "Could not fetch Google's keys" in the server log | The VPS cannot reach `www.googleapis.com`. |
+| "Sign-in expired. Please try again." | The dialog was open for more than 5 minutes, the server restarted meanwhile, or its client ID or clock is wrong. |
 
 ## nginx proxy
 
