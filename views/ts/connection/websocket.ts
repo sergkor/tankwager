@@ -13,7 +13,7 @@ const MAX_RETRIES: number = 5;
 export default class WebSocketManager
 {
     /** The WebSocket connection. */
-    public polyfight_connection: WebSocket | null = null;
+    public tankwager_connection: WebSocket | null = null;
 
     /** The packet handler. */
     public packet_handler: PacketHandler = new PacketHandler(this);
@@ -71,7 +71,7 @@ export default class WebSocketManager
 
     public get is_ranked()
     {
-        return this.client.polyfight_elements.get_query_variable(window.location.hash.split("?")[1], "ranked") == "true";
+        return this.client.tankwager_elements.get_query_variable(window.location.hash.split("?")[1], "ranked") == "true";
     }
 
     public get is_host()
@@ -146,15 +146,15 @@ export default class WebSocketManager
     private on_open(): void
     {
         if (this.should_reconnect) {
-            this.client.polyfight_elements.ranked.click();
-            this.client.polyfight_elements.stats.click();
+            this.client.tankwager_elements.ranked.click();
+            this.client.tankwager_elements.stats.click();
         }
         this.should_reconnect = false;
 
-        this.client.polyfight_elements.connect_elements.style.display = "block";
-        this.client.polyfight_elements.disconnect_elements.style.display = "none";
+        this.client.tankwager_elements.connect_elements.style.display = "block";
+        this.client.tankwager_elements.disconnect_elements.style.display = "none";
         
-        if (this.polyfight_connection?.url.includes("/1v1?"))
+        if (this.tankwager_connection?.url.includes("/1v1?"))
         {
 
         }
@@ -163,9 +163,9 @@ export default class WebSocketManager
             this.packet_handler.initial_packet = this.connected = true;
         }
 
-        if (this.client.polyfight_elements.get_query_variable(window.location.hash.split("?")[1], "ranked") == "true")
+        if (this.client.tankwager_elements.get_query_variable(window.location.hash.split("?")[1], "ranked") == "true")
         {
-            this.client.polyfight_elements.clan_button.classList.add("disabled");
+            this.client.tankwager_elements.clan_button.classList.add("disabled");
         }
 
         // this.packet_handler.parse_pong();
@@ -178,12 +178,12 @@ export default class WebSocketManager
 
         // if (++this.retries <= MAX_RETRIES)
         // {
-        //     this.polyfight_connection = new WebSocket(this.polyfight_connection!.url);
-        //     this.polyfight_connection.binaryType = "arraybuffer";
-        //     this.polyfight_connection.onopen = this.on_open.bind(this);
-        //     this.polyfight_connection.onerror = this.on_error.bind(this);
-        //     this.polyfight_connection.onmessage = this.on_message.bind(this);
-        //     this.polyfight_connection.onclose = this.on_close.bind(this);
+        //     this.tankwager_connection = new WebSocket(this.tankwager_connection!.url);
+        //     this.tankwager_connection.binaryType = "arraybuffer";
+        //     this.tankwager_connection.onopen = this.on_open.bind(this);
+        //     this.tankwager_connection.onerror = this.on_error.bind(this);
+        //     this.tankwager_connection.onmessage = this.on_message.bind(this);
+        //     this.tankwager_connection.onclose = this.on_close.bind(this);
         // } 
         // else
         // {
@@ -201,25 +201,25 @@ export default class WebSocketManager
     /** The event listener for when the connection is closed. */
     public on_close(event: CloseEvent, unexpected = true): void
     {
-        if (event.code === 4069 && this.polyfight_connection?.url)
+        if (event.code === 4069 && this.tankwager_connection?.url)
         {
             const id = event.reason;
-            const url = (this.polyfight_connection.url.includes("wss") ? "wss://" : "ws://") +
-                this.polyfight_connection.url.replace("wss://", "").replace("ws://", "").split("/1v1")[0] + `/scoring?id=${id}`;
+            const url = (this.tankwager_connection.url.includes("wss") ? "wss://" : "ws://") +
+                this.tankwager_connection.url.replace("wss://", "").replace("ws://", "").split("/1v1")[0] + `/scoring?id=${id}`;
 
-            this.client.polyfight_elements.team.innerText = "Match found!";
-            this.client.polyfight_elements.menu_scoring.style.display = "none";
-            this.client.polyfight_elements.menu_1v1.style.display = "block";
-            this.client.polyfight_elements.scoring.classList.remove("selected");
-            this.client.polyfight_elements.play_button.classList.remove("disabled");
-            this.client.polyfight_elements.play_button.innerText = "Play";
-            this.client.polyfight_elements.ranked.classList.add("selected");
+            this.client.tankwager_elements.team.innerText = "Match found!";
+            this.client.tankwager_elements.menu_scoring.style.display = "none";
+            this.client.tankwager_elements.menu_1v1.style.display = "block";
+            this.client.tankwager_elements.scoring.classList.remove("selected");
+            this.client.tankwager_elements.play_button.classList.remove("disabled");
+            this.client.tankwager_elements.play_button.innerText = "Play";
+            this.client.tankwager_elements.ranked.classList.add("selected");
 
             window.location.hash = id;
             let region = "";
             for (const key of Object.keys(SERVER_URLS))
             {
-                if (this.polyfight_connection.url.includes(SERVER_URLS[key]))
+                if (this.tankwager_connection.url.includes(SERVER_URLS[key]))
                 {
                     region = key;
                     break;
@@ -232,15 +232,15 @@ export default class WebSocketManager
         else if (unexpected)
         {
             if (this.should_reconnect) {
-                this.client.polyfight_elements.reload_servers();
+                this.client.tankwager_elements.reload_servers();
             }
 
-            console.log("Connection closed.", this.polyfight_connection?.url);
+            console.log("Connection closed.", this.tankwager_connection?.url);
             console.log(event);
             this.notify_disconnected(event.reason || "Connection closed.");
         }
 
-        // this.polyfight_connection?.close();
+        // this.tankwager_connection?.close();
 
         // this.failed = true;
         // this.notify_failed();
@@ -250,47 +250,47 @@ export default class WebSocketManager
     private notify_disconnected(reason: string): void
     {
         this.connected = false;
-        this.client.polyfight_canvas.phase = RenderPhase.Home;
+        this.client.tankwager_canvas.phase = RenderPhase.Home;
         this.client.entity = new TankEntity(this.client);
 
-        this.client.polyfight_elements.container.classList.add("show");
+        this.client.tankwager_elements.container.classList.add("show");
 
-        this.client.polyfight_canvas.minimap_canvas.style.display = "none";
-        this.client.polyfight_elements.game_buttons.style.display = "none";
-        this.client.polyfight_elements.clan_modal.style.opacity = "0";
-        this.client.polyfight_elements.clan_modal.style.zIndex = "-2";
+        this.client.tankwager_canvas.minimap_canvas.style.display = "none";
+        this.client.tankwager_elements.game_buttons.style.display = "none";
+        this.client.tankwager_elements.clan_modal.style.opacity = "0";
+        this.client.tankwager_elements.clan_modal.style.zIndex = "-2";
 
-        this.client.polyfight_elements.disconnected_message.innerText = reason;
-        this.client.polyfight_elements.disconnect_elements.style.display = "flex";
-        this.client.polyfight_elements.connect_elements.style.display = "none";
+        this.client.tankwager_elements.disconnected_message.innerText = reason;
+        this.client.tankwager_elements.disconnect_elements.style.display = "flex";
+        this.client.tankwager_elements.connect_elements.style.display = "none";
     };
     
     /** Notifies the client that the connection has failed. */
     private notify_failed(): void
     {
-        this.client.polyfight_elements.container.classList.add("show");
+        this.client.tankwager_elements.container.classList.add("show");
 
-        this.client.polyfight_canvas.minimap_canvas.style.display = "none";
-        this.client.polyfight_elements.disconnected_message.innerText = "Failed to connect to the server.";
-        this.client.polyfight_elements.disconnect_elements.style.display = "flex";
-        this.client.polyfight_elements.connect_elements.style.display = "none";
+        this.client.tankwager_canvas.minimap_canvas.style.display = "none";
+        this.client.tankwager_elements.disconnected_message.innerText = "Failed to connect to the server.";
+        this.client.tankwager_elements.disconnect_elements.style.display = "flex";
+        this.client.tankwager_elements.connect_elements.style.display = "none";
     };
 
     public reconnect(url: string): void
     {
-        if (this.polyfight_connection?.readyState === 1)
+        if (this.tankwager_connection?.readyState === 1)
         {
-            this.polyfight_connection?.close();
+            this.tankwager_connection?.close();
         }
         
-        if (this.client.polyfight_elements) this.notify_disconnected("Connecting to server...");
+        if (this.client.tankwager_elements) this.notify_disconnected("Connecting to server...");
         
-        this.polyfight_connection = new WebSocket(url);
-        // this.polyfight_connection = new WebSocket(url, undefined);
-        this.polyfight_connection.binaryType = "arraybuffer";
-        this.polyfight_connection.onopen = this.on_open.bind(this);
-        this.polyfight_connection.onerror = this.on_error.bind(this);
-        this.polyfight_connection.onmessage = this.on_message.bind(this);
-        this.polyfight_connection.onclose = this.on_close.bind(this);
+        this.tankwager_connection = new WebSocket(url);
+        // this.tankwager_connection = new WebSocket(url, undefined);
+        this.tankwager_connection.binaryType = "arraybuffer";
+        this.tankwager_connection.onopen = this.on_open.bind(this);
+        this.tankwager_connection.onerror = this.on_error.bind(this);
+        this.tankwager_connection.onmessage = this.on_message.bind(this);
+        this.tankwager_connection.onclose = this.on_close.bind(this);
     }
 };

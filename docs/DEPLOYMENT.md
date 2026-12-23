@@ -29,8 +29,8 @@ Every push to `gh-pages` that changes the client runs `.github/workflows/pages.y
 
 ## Game server
 
-1. Set `PRODUCTION` to `true` in `server/src/utils/config.rs`. It selects the `polyfight_prod` database and restricts login cookies to HTTPS.
-2. Create the `polyfight_prod` database, with a strong password. MySQL must not be reachable from the internet.
+1. Set `PRODUCTION` to `true` in `server/src/utils/config.rs`. It selects the `tankwager_prod` database and restricts login cookies to HTTPS.
+2. Create the `tankwager_prod` database, with a strong password. MySQL must not be reachable from the internet.
 3. Set these in `server/tokens.txt`, along with `MYSQL_IP`, `MYSQL_PASSWORD` and `PROXY_API_KEY`:
 
    ```

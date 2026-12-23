@@ -1,5 +1,5 @@
 [package]
-name = "polyfight-server"
+name = "tankwager-server"
 version = "1.0.0"
 edition = "2021"
 
@@ -37,7 +37,7 @@ eliza = { git = "https://github.com/Altanis/eliza-rs" }
 base64 = "0.22"
 
 [[bin]]
-name = "polyfight"
+name = "tankwager"
 path = "src/main.rs"
 
 [profile.release]

@@ -84,9 +84,9 @@ impl DatabaseContext
             env!("MYSQL_PASSWORD"),
             env!("MYSQL_IP"),
             if PRODUCTION {
-                "polyfight_prod"
+                "tankwager_prod"
             } else {
-                "polyfight_dev"
+                "tankwager_dev"
             }
         );
         Self::from_url(&url)
@@ -359,20 +359,20 @@ pub mod tests
     use crate::auth::random_hex;
     use std::sync::Once;
 
-    /// A connection to the `polyfight_test` database in the local MySQL container.
+    /// A connection to the `tankwager_test` database in the local MySQL container.
     pub fn test_pool() -> Pool
     {
         const SERVER: &str = "mysql://root:localdev@127.0.0.1:3306";
         static SETUP: Once = Once::new();
 
-        let url = format!("{SERVER}/polyfight_test");
+        let url = format!("{SERVER}/tankwager_test");
         SETUP.call_once(|| {
             Pool::new(SERVER)
                 .and_then(|pool| pool.get_conn())
                 .and_then(|mut conn| {
                     // Starts empty, so changes to the tables always apply.
-                    conn.query_drop("DROP DATABASE IF EXISTS polyfight_test")?;
-                    conn.query_drop("CREATE DATABASE polyfight_test")
+                    conn.query_drop("DROP DATABASE IF EXISTS tankwager_test")?;
+                    conn.query_drop("CREATE DATABASE tankwager_test")
                 })
                 .expect("Start the database with `docker start tankwager-mysql`.");
             DatabaseContext::from_url(&url);

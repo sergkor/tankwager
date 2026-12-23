@@ -117,7 +117,7 @@ export default abstract class BaseEntity
     {
         if (this.id != this.client.entity.id) return new Vector(0, 0);
 
-        const input = this.client.polyfight_canvas.inputs;
+        const input = this.client.tankwager_canvas.inputs;
         let x_offset = ((input & Inputs.Left) == Inputs.Left ? -1 : 0) + ((input & Inputs.Right) == Inputs.Right ? 1 : 0);
         let y_offset = ((input & Inputs.Up) == Inputs.Up ? -1 : 0) + ((input & Inputs.Down) == Inputs.Down ? 1 : 0);
 
@@ -130,7 +130,7 @@ export default abstract class BaseEntity
         }
 
         // self.base_entity.identity.base_speed * 1.6 * (1.07_f32.powf(self.stats.stat_investments[UpgradeStats::MovementSpeed as usize] as f32)) / (1.015_f32.powf((self.level - 1) as f32));
-        const camera_speed = this.identity.speed * 1.6 * (1.07 ** this.client.polyfight_canvas.stats.stats_value[UpgradeStats.MovementSpeed]) / (1.015 ** this.client.entity.level);
+        const camera_speed = this.identity.speed * 1.6 * (1.07 ** this.client.tankwager_canvas.stats.stats_value[UpgradeStats.MovementSpeed]) / (1.015 ** this.client.entity.level);
         x_offset *= camera_speed;
         y_offset *= camera_speed;
         
@@ -157,7 +157,7 @@ export default abstract class BaseEntity
             [CensusProperties.Angle, (entity: BaseEntity, stream: SwiftStream) =>
             {
                 let angle = stream.read_float32();
-                if (entity.id != this.client.entity.id || this.client.polyfight_canvas.auto_spin != SpinType.None) entity.target_angle = angle;
+                if (entity.id != this.client.entity.id || this.client.tankwager_canvas.auto_spin != SpinType.None) entity.target_angle = angle;
             }],
             [CensusProperties.Radius, (entity: BaseEntity, stream: SwiftStream) =>
             {
@@ -199,7 +199,7 @@ export default abstract class BaseEntity
                 let spawning = !!stream.read_uint8();
                 if (entity.id == this.client.entity.id && (entity as TankEntity).spawning != spawning)
                 {
-                    this.client.polyfight_canvas.add_notification({ message: `Invincibility: ${spawning ? "ON" : "OFF"}`, r: spawning ? 0 : 255, g: spawning ? 255 : 0, b: 0 });
+                    this.client.tankwager_canvas.add_notification({ message: `Invincibility: ${spawning ? "ON" : "OFF"}`, r: spawning ? 0 : 255, g: spawning ? 255 : 0, b: 0 });
                 }
 
                 (entity as TankEntity).spawning = spawning;
@@ -278,7 +278,7 @@ export default abstract class BaseEntity
             [CensusProperties.Ready, (entity: BaseEntity, stream: SwiftStream) =>
             {
                 (entity as TankEntity).ready = !!stream.read_uint8();
-                if (entity.id == this.client.entity.id) entity.client.polyfight_elements.ranked_checkbox.checked = (entity as TankEntity).ready;
+                if (entity.id == this.client.entity.id) entity.client.tankwager_elements.ranked_checkbox.checked = (entity as TankEntity).ready;
             }],
             [CensusProperties.Alive, (entity: BaseEntity, stream: SwiftStream) =>
             {
@@ -286,10 +286,10 @@ export default abstract class BaseEntity
                 
                 if (alive)
                 {
-                    if (entity.id == this.client.entity.id && this.first_server_spawn && this.client.polyfight_connection.is_host)
+                    if (entity.id == this.client.entity.id && this.first_server_spawn && this.client.tankwager_connection.is_host)
                     {
                         this.first_server_spawn = false;
-                        this.client.polyfight_canvas.add_notification({ message: "You are the host of this game. Go to Settings to configure the game.", r: 0, g: 255, b: 0 });
+                        this.client.tankwager_canvas.add_notification({ message: "You are the host of this game. Go to Settings to configure the game.", r: 0, g: 255, b: 0 });
                     }
 
                     let first_spawn = entity.dying_phase != DyingPhase.Alive;
@@ -298,22 +298,22 @@ export default abstract class BaseEntity
 
                     if (entity.id == this.client.entity.id)
                     {
-                        this.client.polyfight_elements.game_buttons.style.display = "block";
+                        this.client.tankwager_elements.game_buttons.style.display = "block";
                         if (first_spawn)
                         {
                             this.spawn_timestamp = performance.now();
                             this.time_alive = "";
                         
                             this.client.entity.killer_name = "";
-                            // this.client.polyfight_canvas.upgrade_tanks.current_upgrades = [];
+                            // this.client.tankwager_canvas.upgrade_tanks.current_upgrades = [];
                             this.client.entity.target_opacity = 1;
-                            this.client.polyfight_canvas.phase = RenderPhase.Game;
-                            this.client.polyfight_canvas.target_screen_opacity = this.client.polyfight_canvas.screen_opacity = 1;
-                            this.client.polyfight_elements.container.classList.remove("show");
-                            this.client.polyfight_canvas.minimap_canvas.style.display = "block"; 
+                            this.client.tankwager_canvas.phase = RenderPhase.Game;
+                            this.client.tankwager_canvas.target_screen_opacity = this.client.tankwager_canvas.screen_opacity = 1;
+                            this.client.tankwager_elements.container.classList.remove("show");
+                            this.client.tankwager_canvas.minimap_canvas.style.display = "block"; 
                             
-                            if (this.client.polyfight_canvas.is_mobile) {
-                                this.client.polyfight_elements.joystick = nipplejs.create({
+                            if (this.client.tankwager_canvas.is_mobile) {
+                                this.client.tankwager_elements.joystick = nipplejs.create({
                                     zone: document.getElementById("joystick-zone")!,
                                     mode: 'dynamic',
                                     color: 'black',
@@ -323,14 +323,14 @@ export default abstract class BaseEntity
                                     multitouch: true
                                 });
                                 
-                                this.client.polyfight_elements.fire_joystick_events();
+                                this.client.tankwager_elements.fire_joystick_events();
                             }
 
                             this.client.entity.kills = 0;
-                            this.client.polyfight_canvas.auto_spin = SpinType.None;
-                            this.client.polyfight_canvas.auto_fire = false;
+                            this.client.tankwager_canvas.auto_spin = SpinType.None;
+                            this.client.tankwager_canvas.auto_fire = false;
 
-                            this.client.polyfight_canvas.add_notification({ message: `Protip: ${PROTIPS[Math.floor(Math.random() * PROTIPS.length)]}`, r: 0, g: 255, b: 0 });
+                            this.client.tankwager_canvas.add_notification({ message: `Protip: ${PROTIPS[Math.floor(Math.random() * PROTIPS.length)]}`, r: 0, g: 255, b: 0 });
                         }
                     }
                 }
@@ -346,10 +346,10 @@ export default abstract class BaseEntity
 
                     if (entity.id == this.client.entity.id)
                     {
-                        this.client.polyfight_canvas.auto_fire = false;
-                        this.client.polyfight_connection.in_1v1 = false;
-                        this.client.polyfight_canvas.stats.preloaded_stats = [];
-                        this.client.polyfight_elements.game_buttons.style.display = "none";
+                        this.client.tankwager_canvas.auto_fire = false;
+                        this.client.tankwager_connection.in_1v1 = false;
+                        this.client.tankwager_canvas.stats.preloaded_stats = [];
+                        this.client.tankwager_elements.game_buttons.style.display = "none";
                         
                         if (this.time_alive.length == 0)
                         {
@@ -364,8 +364,8 @@ export default abstract class BaseEntity
                             else this.time_alive = `${seconds}s`;
                         }
 
-                        this.client.polyfight_canvas.target_screen_opacity = 0.4;
-                        this.client.polyfight_elements.joystick?.destroy();
+                        this.client.tankwager_canvas.target_screen_opacity = 0.4;
+                        this.client.tankwager_elements.joystick?.destroy();
                     }
                 }
             }],
@@ -378,7 +378,7 @@ export default abstract class BaseEntity
 
                     if (this.client.entity.id == entity.id)
                     {
-                        this.client.polyfight_canvas.stats_buttons = [];
+                        this.client.tankwager_canvas.stats_buttons = [];
                     }
                 }
             }],
@@ -554,11 +554,11 @@ export default abstract class BaseEntity
     {
         if (this.show_name && !this.dying_phase)
         {
-            const context = this.client.polyfight_canvas.context;
+            const context = this.client.tankwager_canvas.context;
 
             context.save();
             context.translate(this.position.x + this.velocity.x, this.position.y + this.velocity.y);
-            this.client.polyfight_canvas.write_text(this.name, 0, -this.radius - 30, 48, THEME_CONFIG.NAME_FILL.css, 6, Colour.BLACK.css);
+            this.client.tankwager_canvas.write_text(this.name, 0, -this.radius - 30, 48, THEME_CONFIG.NAME_FILL.css, 6, Colour.BLACK.css);
             context.restore();
         };
     };

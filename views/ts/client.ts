@@ -18,13 +18,13 @@ export default class Client
     };
 
     /** The canvas the client draws ON */
-    public polyfight_canvas: Canvas = new Canvas(this);
+    public tankwager_canvas: Canvas = new Canvas(this);
     /** The entity the client is playing as. */
     public entity: TankEntity = new TankEntity(this);
     /** The websocket connection to the server. */
-    public polyfight_connection: WebSocketManager = new WebSocketManager(this);
+    public tankwager_connection: WebSocketManager = new WebSocketManager(this);
     /** The HTML elements the client handles. */
-    public polyfight_elements: Elements = new Elements(this);
+    public tankwager_elements: Elements = new Elements(this);
 
     /** The configuration of the game server the entity is playing in. */
     public game_server_config = 

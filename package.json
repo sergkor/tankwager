@@ -27,7 +27,7 @@
     "uglifyjs-webpack-plugin": "^2.2.0",
     "ws": "^8.16.0"
   },
-  "name": "polyfight.io",
+  "name": "tankwager.win",
   "version": "1.0.0",
   "description": "A 2D MMO game.",
   "main": "null",

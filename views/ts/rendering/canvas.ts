@@ -235,7 +235,7 @@ export default class Canvas
             this.scoreboard_canvas.style.width = `${300 * ui_scale}px`;
             this.scoreboard_canvas.style.height = `${350 * ui_scale}px`;
 
-            // if (this.client.polyfight_elements) this.client.polyfight_elements.game_buttons.style.width = `${300 * ui_scale}px`;
+            // if (this.client.tankwager_elements) this.client.tankwager_elements.game_buttons.style.width = `${300 * ui_scale}px`;
         });
         window.dispatchEvent(new Event("resize"));
 
@@ -263,7 +263,7 @@ export default class Canvas
     /** Interpolates the x-offset of the stats section. */
     public lerp_stats_opacity(dt: number): number
     {
-        // if (this.client.polyfight_canvas.is_mobile) this.stats.target_opacity = 0;
+        // if (this.client.tankwager_canvas.is_mobile) this.stats.target_opacity = 0;
 
         this.stats.opacity = lerp(this.stats.opacity, 0.2 * dt, this.stats.target_opacity);
         return this.stats.opacity;
@@ -350,7 +350,7 @@ export default class Canvas
         // const factor = window.devicePixelRatio;
         this.context.scale(factor, factor);
         this.write_text(`${(1000 / delta_average).toFixed(1)} FPS`, this.canvas.width / factor / 2, this.canvas.height / factor - 40, 14, "#FFFFFF", 3, "#000000", false);
-        this.write_text(`${(this.client.polyfight_connection.calculate_latency() || 0).toFixed(1)} ms / ${(this.client.polyfight_connection.lerp_mspt() || 0).toFixed(1)} mspt`, this.canvas.width / factor / 2, this.canvas.height / factor - 20, 14, "#FFFFFF", 3, "#000000", false);
+        this.write_text(`${(this.client.tankwager_connection.calculate_latency() || 0).toFixed(1)} ms / ${(this.client.tankwager_connection.lerp_mspt() || 0).toFixed(1)} mspt`, this.canvas.width / factor / 2, this.canvas.height / factor - 20, 14, "#FFFFFF", 3, "#000000", false);
         this.context.restore();
 
         requestAnimationFrame(this.render.bind(this));
@@ -361,7 +361,7 @@ export default class Canvas
     //     /** Draw the background. */
     //     // this.context.drawImage(this.client.assets.images.home, 0, 0, this.canvas.width, this.canvas.height);
 
-    //     if (this.client.polyfight_connection.connected)
+    //     if (this.client.tankwager_connection.connected)
     //     {
     //         // if ((this.animation_metadata.homescreen_background.value += this.animation_metadata.homescreen_background.change) > this.animation_metadata.homescreen_background.bound)
     //             // this.context.globalAlpha = this.animation_metadata.homescreen_background.bound;
@@ -376,8 +376,8 @@ export default class Canvas
     //         // this.client.elements.game_title.style.top = `${this.animation_metadata.title.value}px`;
                     
     //         if (window.localStorage.getItem("changelog_last_build_checked") == null || BUILD_ID > parseInt(window.localStorage.getItem("changelog_last_build_checked")!))
-    //             this.client.polyfight_elements.changelog_button.style.animation = "pulse 0.5s infinite";
-    //         else this.client.polyfight_elements.changelog_button.style.animation = "";
+    //             this.client.tankwager_elements.changelog_button.style.animation = "pulse 0.5s infinite";
+    //         else this.client.tankwager_elements.changelog_button.style.animation = "";
     //     };
     // };
 
@@ -451,8 +451,8 @@ export default class Canvas
         // if (!this.chat_information.force_open) document.body.focus();
 
         if (window.localStorage.getItem("changelog_last_build_checked") == null || BUILD_ID > parseInt(window.localStorage.getItem("changelog_last_build_checked")!))
-            this.client.polyfight_elements.changelog_button.style.animation = "pulse 0.5s infinite";
-        else this.client.polyfight_elements.changelog_button.style.animation = "";
+            this.client.tankwager_elements.changelog_button.style.animation = "pulse 0.5s infinite";
+        else this.client.tankwager_elements.changelog_button.style.animation = "";
 
         this.context.lineJoin = "round";
 
@@ -795,7 +795,7 @@ export default class Canvas
 
         if (this.client.entity.identity.disable_mouse) inputs &= ~Inputs.Shoot;
 
-        this.client.polyfight_connection.packet_handler.write_input(inputs, mouse);
+        this.client.tankwager_connection.packet_handler.write_input(inputs, mouse);
         this.inputs &= ~Inputs.Suicide;
     };
 
@@ -809,20 +809,20 @@ export default class Canvas
 
             if (this.client.entity.name == name)
             {
-                this.client.polyfight_elements.team.innerText = `You won the game 6-${score}!`;
+                this.client.tankwager_elements.team.innerText = `You won the game 6-${score}!`;
             }
             else
             {
-                this.client.polyfight_elements.team.innerText = `You lost the game ${score}-6...`;
+                this.client.tankwager_elements.team.innerText = `You lost the game ${score}-6...`;
             }
         }
         else if (notification.message.includes("The 1v1 has started!"))
         {
-            this.client.polyfight_connection.in_1v1 = true;
+            this.client.tankwager_connection.in_1v1 = true;
         }
         else if (notification.message.includes("Arena closed"))
         {
-            this.client.polyfight_connection.should_reconnect = true;
+            this.client.tankwager_connection.should_reconnect = true;
         }
         else if (notification.message.includes("You are now a")) {
             const type = notification.message.split("You are now a ")[1].split(".")[0];
@@ -844,17 +844,17 @@ export default class Canvas
     private render_clans(): void
     {
         if (this.clans.length >= MAX_CLANS) {
-            this.client.polyfight_elements.clan_textbox.setAttribute("disabled", "disabled");
-            this.client.polyfight_elements.clan_textbox.placeholder = "Max # of clans reached";
-            this.client.polyfight_elements.clan_create.classList.add("disabled");
+            this.client.tankwager_elements.clan_textbox.setAttribute("disabled", "disabled");
+            this.client.tankwager_elements.clan_textbox.placeholder = "Max # of clans reached";
+            this.client.tankwager_elements.clan_create.classList.add("disabled");
         }
 
         const clan = this.client.entity.clan_info;
 
         if (clan === undefined)
         {
-            this.client.polyfight_elements.clan_modal_title.innerText = "Clans";
-            this.client.polyfight_elements.clan_list.innerHTML = "";
+            this.client.tankwager_elements.clan_modal_title.innerText = "Clans";
+            this.client.tankwager_elements.clan_list.innerHTML = "";
             for (let i = 0; i < this.clans.length; ++i)
             {
                 const clan = this.clans[i];
@@ -878,16 +878,16 @@ export default class Canvas
                 members.innerText = `${clan.members.length} members`;
                 element.appendChild(members);
     
-                this.client.polyfight_elements.clan_list.appendChild(element);
+                this.client.tankwager_elements.clan_list.appendChild(element);
             }
 
-            this.client.polyfight_elements.clan_create.innerText = "Create Clan";
-            this.client.polyfight_elements.clan_create.style.backgroundColor = "#42F15C";
+            this.client.tankwager_elements.clan_create.innerText = "Create Clan";
+            this.client.tankwager_elements.clan_create.style.backgroundColor = "#42F15C";
         }
         else
         {
-            this.client.polyfight_elements.clan_modal_title.innerHTML = `Members <span style="color: #00FF00;">[${clan.name}]</span>`;
-            this.client.polyfight_elements.clan_list.innerHTML = "";
+            this.client.tankwager_elements.clan_modal_title.innerHTML = `Members <span style="color: #00FF00;">[${clan.name}]</span>`;
+            this.client.tankwager_elements.clan_list.innerHTML = "";
 
             for (const member of clan.pending_members)
             {
@@ -928,7 +928,7 @@ export default class Canvas
                 members.innerText = "Pending";
                 element.appendChild(members);
     
-                this.client.polyfight_elements.clan_list.appendChild(element);
+                this.client.tankwager_elements.clan_list.appendChild(element);
             }
 
             for (const member of clan.members)
@@ -957,14 +957,14 @@ export default class Canvas
                 members.innerText = member.owner ? "Owner" : "Member";
                 element.appendChild(members);
     
-                this.client.polyfight_elements.clan_list.appendChild(element);
+                this.client.tankwager_elements.clan_list.appendChild(element);
             }
 
-            this.client.polyfight_elements.clan_create.innerText = "Leave Clan";
-            this.client.polyfight_elements.clan_create.style.backgroundColor = "#F14242";
+            this.client.tankwager_elements.clan_create.innerText = "Leave Clan";
+            this.client.tankwager_elements.clan_create.style.backgroundColor = "#F14242";
         }
 
-        const clan_list = this.client.polyfight_elements.clan_list;
+        const clan_list = this.client.tankwager_elements.clan_list;
         const buttons = clan_list.querySelectorAll("#clan-join");
 
         buttons.forEach((button) =>
@@ -977,7 +977,7 @@ export default class Canvas
 
                 if (!clan)
                 {
-                    this.client.polyfight_connection.packet_handler.write_clan(1, clan_id);
+                    this.client.tankwager_connection.packet_handler.write_clan(1, clan_id);
                     button.id = "clan-pending";
                     button.innerHTML = "Pending...";
                     
@@ -987,16 +987,16 @@ export default class Canvas
                 else if (button.innerHTML.includes("Accept"))
                 {
                     this.clan_requests = this.clan_requests.filter(x => x != member_id);
-                    this.client.polyfight_connection.packet_handler.write_clan(3, member_id, true);
+                    this.client.tankwager_connection.packet_handler.write_clan(3, member_id, true);
                 }
                 else if (button.innerHTML.includes("Decline"))
                 {
                     this.clan_requests = this.clan_requests.filter(x => x != member_id);
-                    this.client.polyfight_connection.packet_handler.write_clan(3, member_id, false);
+                    this.client.tankwager_connection.packet_handler.write_clan(3, member_id, false);
                 }
                 else if (button.innerHTML.includes("Kick"))
                 {
-                    this.client.polyfight_connection.packet_handler.write_clan(4, member_id);
+                    this.client.tankwager_connection.packet_handler.write_clan(4, member_id);
                 }
             };
         });
@@ -1428,7 +1428,7 @@ export default class Canvas
         this.write_text(`Kills:`, screen_width / 2 - 90, screen_height / 2 + 20, 24, "#FFFFFF", 3, "#000000", true);
         this.write_text(`Time Alive:`, screen_width / 2 - 125, screen_height / 2 + 50, 24, "#FFFFFF", 3, "#000000", true);
 
-        let ranked = this.client.polyfight_connection.is_ranked;
+        let ranked = this.client.tankwager_connection.is_ranked;
         if (ranked)
         {
             this.write_text("Your ELO:", screen_width / 2 - 120, screen_height / 2 + 100, 24, "#FFFFFF", 3, "#000000", true);
@@ -1442,7 +1442,7 @@ export default class Canvas
 
         if (ranked)
         {
-            const [[self_old, self_new], [opp_old, opp_new]] = this.client.polyfight_connection.elo_changes.map(x => x.map(x => Math.round(x)));
+            const [[self_old, self_new], [opp_old, opp_new]] = this.client.tankwager_connection.elo_changes.map(x => x.map(x => Math.round(x)));
             const self = self_new - self_old;
             const opp = opp_new - opp_old;
             
@@ -1484,13 +1484,13 @@ export default class Canvas
             disabled: false,
             click: () => {
                 this.client.entity.dying_phase = DyingPhase.None;
-                this.client.polyfight_elements.container.classList.add("show");
+                this.client.tankwager_elements.container.classList.add("show");
                 this.minimap_canvas.style.display = "none";
                 this.death_buttons = [];
             },
         };
 
-        if (this.client.polyfight_connection.is_host)
+        if (this.client.tankwager_connection.is_host)
         {
             const kick_button = this.death_buttons[0];
             const ban_button = this.death_buttons[2];
@@ -1522,7 +1522,7 @@ export default class Canvas
                 clicked: kick_button?.clicked,
                 disabled: false,
                 click: () => {
-                    this.client.polyfight_connection.packet_handler.write_chat(`/kick ${this.client.entity.killer}`);
+                    this.client.tankwager_connection.packet_handler.write_chat(`/kick ${this.client.entity.killer}`);
                 },
             }
 
@@ -1535,7 +1535,7 @@ export default class Canvas
                 clicked: ban_button?.clicked,
                 disabled: false,
                 click: () => {
-                    this.client.polyfight_connection.packet_handler.write_chat(`/ban ${this.client.entity.killer}`);
+                    this.client.tankwager_connection.packet_handler.write_chat(`/ban ${this.client.entity.killer}`);
                 },
             }
         }
@@ -1548,11 +1548,11 @@ export default class Canvas
     {
         while (this.stats.preloaded_stats.length && this.stats.available_stat_points != 0)
         {
-            this.client.polyfight_connection.packet_handler.write_stat(this.stats.preloaded_stats.shift()!);
+            this.client.tankwager_connection.packet_handler.write_stat(this.stats.preloaded_stats.shift()!);
             this.stats.available_stat_points--;
         };
 
-        if (this.stats.available_stat_points > 0 || ["KeyU", "KeyM"].includes(this.client.polyfight_elements.key_held)) this.stats.target_opacity = 0;
+        if (this.stats.available_stat_points > 0 || ["KeyU", "KeyM"].includes(this.client.tankwager_elements.key_held)) this.stats.target_opacity = 0;
         if (this.client.entity.dying_phase != DyingPhase.Alive)
         {
             this.stats.target_opacity = 0;
@@ -1678,7 +1678,7 @@ export default class Canvas
                     height: height * parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")),
                     click: () =>
                     {
-                        this.client.polyfight_connection.packet_handler.write_stat(real_stat_idx);
+                        this.client.tankwager_connection.packet_handler.write_stat(real_stat_idx);
                     },
                     clicked: button?.clicked || false, 
                     hovered: button?.hovered || false, 
@@ -1841,7 +1841,7 @@ export default class Canvas
                     hovered: button?.hovered || false, 
                     click: button?.click || (() => 
                     { 
-                        this.client.polyfight_connection.packet_handler.write_stat(i); 
+                        this.client.tankwager_connection.packet_handler.write_stat(i); 
                     }).bind(this), 
                     disabled: button?.disabled == undefined ? (stat == max_stat || this.stats.available_stat_points == 0) : button.disabled
                 };
@@ -1866,16 +1866,16 @@ export default class Canvas
         this.stats_context.restore();
         
         // for (let i = 0; i < this.stats_buttons.length; ++i) {
-        //     this.client.polyfight_canvas.stats_context.save();
+        //     this.client.tankwager_canvas.stats_context.save();
 
         //     // reset canvas transform
-        //     this.client.polyfight_canvas.stats_context.setTransform(1, 0, 0, 1, 0, 0);
+        //     this.client.tankwager_canvas.stats_context.setTransform(1, 0, 0, 1, 0, 0);
 
-        //     this.client.polyfight_canvas.stats_context.fillStyle = "#F00";
-        //     this.client.polyfight_canvas.stats_context.beginPath();
-        //     this.client.polyfight_canvas.stats_context.arc(this.stats_buttons[i].x + this.stats_buttons[i].width / 2, this.stats_buttons[i].y + this.stats_buttons[i].height / 2, 12, 0, Math.PI * 2);
-        //     this.client.polyfight_canvas.stats_context.fill();
-        //     this.client.polyfight_canvas.stats_context.restore();
+        //     this.client.tankwager_canvas.stats_context.fillStyle = "#F00";
+        //     this.client.tankwager_canvas.stats_context.beginPath();
+        //     this.client.tankwager_canvas.stats_context.arc(this.stats_buttons[i].x + this.stats_buttons[i].width / 2, this.stats_buttons[i].y + this.stats_buttons[i].height / 2, 12, 0, Math.PI * 2);
+        //     this.client.tankwager_canvas.stats_context.fill();
+        //     this.client.tankwager_canvas.stats_context.restore();
         // }
     }
 
@@ -2113,7 +2113,7 @@ export default class Canvas
                 click: () =>
                 {
                     if (this.upgrade_tanks.dismissed) return;
-                    this.client.polyfight_connection.packet_handler.write_upgrade(i);
+                    this.client.tankwager_connection.packet_handler.write_upgrade(i);
                 },
                 clicked: button?.clicked || false,
                 hovered: button?.hovered || false,

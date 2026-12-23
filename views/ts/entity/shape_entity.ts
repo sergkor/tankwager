@@ -84,7 +84,7 @@ export default class ShapeEntity extends BaseEntity
 
         if (this.show_name)
         {
-            this.client.polyfight_canvas.write_text(this.name, 0, -this.radius - 10, 24, THEME_CONFIG.NAME_FILL.css, 3, Colour.BLACK.css);
+            this.client.tankwager_canvas.write_text(this.name, 0, -this.radius - 10, 24, THEME_CONFIG.NAME_FILL.css, 3, Colour.BLACK.css);
         }
 
         context.rotate(this.angle + Math.PI / 2);
@@ -343,7 +343,7 @@ export default class ShapeEntity extends BaseEntity
         }
 
         // write id on the shape
-        // this.client.polyfight_canvas.write_text(this.id.toString(), 0, 0, 24, Colour.WHITE.css, 3, Colour.BLACK.css);
+        // this.client.tankwager_canvas.write_text(this.id.toString(), 0, 0, 24, Colour.WHITE.css, 3, Colour.BLACK.css);
 
         context.restore();
     };

@@ -230,64 +230,64 @@ export default class Elements
 
         for (const event of events_start) {
             this.level_up.addEventListener(event, e => {
-                this.client.polyfight_canvas.inputs |= Inputs.LevelUp;
+                this.client.tankwager_canvas.inputs |= Inputs.LevelUp;
                 e.stopPropagation();
             });
 
             this.switch_tank.addEventListener(event, e => {
-                this.client.polyfight_canvas.inputs |= Inputs.SwitchTank;
+                this.client.tankwager_canvas.inputs |= Inputs.SwitchTank;
                 e.stopPropagation();
             });
 
             this.godmode.addEventListener(event, e => {
-                this.client.polyfight_canvas.inputs |= Inputs.GodMode;
+                this.client.tankwager_canvas.inputs |= Inputs.GodMode;
                 e.stopPropagation();
             });
         }
 
         for (const event of events_end) {
             this.level_up.addEventListener(event, e => {
-                this.client.polyfight_canvas.inputs &= ~Inputs.LevelUp;
+                this.client.tankwager_canvas.inputs &= ~Inputs.LevelUp;
                 e.stopPropagation();
             });
     
             this.switch_tank.addEventListener(event, e => {
-                this.client.polyfight_canvas.inputs &= ~Inputs.SwitchTank;
+                this.client.tankwager_canvas.inputs &= ~Inputs.SwitchTank;
                 e.stopPropagation();
             });
     
             this.godmode.addEventListener(event, e => {
-                this.client.polyfight_canvas.inputs &= ~Inputs.GodMode;
+                this.client.tankwager_canvas.inputs &= ~Inputs.GodMode;
                 e.stopPropagation();
             });
         }
 
         this.chat.addEventListener("click", e => {
-            this.client.polyfight_canvas.chat_information.force_open = this.client.polyfight_canvas.chat_information.typing = !this.client.polyfight_canvas.chat_information.typing;
-            if (!this.client.polyfight_canvas.chat_information.typing)
+            this.client.tankwager_canvas.chat_information.force_open = this.client.tankwager_canvas.chat_information.typing = !this.client.tankwager_canvas.chat_information.typing;
+            if (!this.client.tankwager_canvas.chat_information.typing)
             {
-                if (this.client.polyfight_elements.chat_input.value.length > 0) this.client.polyfight_connection.packet_handler.write_chat(this.client.polyfight_elements.chat_input.value);
+                if (this.client.tankwager_elements.chat_input.value.length > 0) this.client.tankwager_connection.packet_handler.write_chat(this.client.tankwager_elements.chat_input.value);
                 else {
-                    this.client.polyfight_connection.packet_handler.write_type();
+                    this.client.tankwager_connection.packet_handler.write_type();
                 }
 
-                this.client.polyfight_elements.chat_input.value = "";
+                this.client.tankwager_elements.chat_input.value = "";
             } else {
-                this.client.polyfight_connection.packet_handler.write_type();
+                this.client.tankwager_connection.packet_handler.write_type();
             }
 
             this.chat_input.value = "";
-            this.chat_input.style.display = this.client.polyfight_canvas.chat_information.typing ? "block" : "none";
+            this.chat_input.style.display = this.client.tankwager_canvas.chat_information.typing ? "block" : "none";
             this.chat_input.focus();
         });
 
         this.suicide.addEventListener("click", e => {
-            this.client.polyfight_canvas.inputs |= Inputs.Suicide;
+            this.client.tankwager_canvas.inputs |= Inputs.Suicide;
         });
 
         this.shooting_mode.addEventListener("click", () => {
             this.real_shoot_mode = this.shooting_mode.innerText == "S" ? "R" : "S";
-            this.client.polyfight_canvas.add_notification({ message: `Shooting Mode: ${this.real_shoot_mode == "R" ? "Repel" : "Shoot"}`, r: 0, g: 0, b: 0 })
+            this.client.tankwager_canvas.add_notification({ message: `Shooting Mode: ${this.real_shoot_mode == "R" ? "Repel" : "Shoot"}`, r: 0, g: 0, b: 0 })
             this.shooting_mode.innerText = this.real_shoot_mode;
         });
 
@@ -324,7 +324,7 @@ export default class Elements
         this.ranked_checkbox.addEventListener("change", () =>
         {
             const value = this.ranked_checkbox.checked;
-            this.client.polyfight_connection.packet_handler.write_ready(value);
+            this.client.tankwager_connection.packet_handler.write_ready(value);
         });
 
         this.team_new.addEventListener("click", () =>
@@ -383,7 +383,7 @@ export default class Elements
             this.settings_theme_content.style.display = "block";
             this.settings_config_content.style.display = "none";
 
-            this.settings_config.style.display = this.client.polyfight_connection.is_host ? "block" : "none";
+            this.settings_config.style.display = this.client.tankwager_connection.is_host ? "block" : "none";
         });
 
         this.settings_config.addEventListener("click", () =>
@@ -393,7 +393,7 @@ export default class Elements
             this.settings_theme_content.style.display = "none";
             this.settings_config_content.style.display = "block";
 
-            this.settings_config.style.display = this.client.polyfight_connection.is_host ? "block" : "none";
+            this.settings_config.style.display = this.client.tankwager_connection.is_host ? "block" : "none";
         });
 
         this.scoring.addEventListener("click", () =>
@@ -467,7 +467,7 @@ export default class Elements
                 /** @ts-ignore */
                 window.arena_state["UNLISTED"] = server.private;
 
-                this.client.polyfight_connection.servers.push({ ...server, region });
+                this.client.tankwager_connection.servers.push({ ...server, region });
                 window.location.hash = server.id + `?region=${region}`;
                 this.reload_servers();
                 refresh_current_arena();
@@ -489,14 +489,14 @@ export default class Elements
         this.disconnect_server.addEventListener("click", async () =>
         {
             window.location.hash = "";
-            await this.client.polyfight_connection.find_servers();
+            await this.client.tankwager_connection.find_servers();
             this.reload_servers();
             this.client.entity.first_server_spawn = true;
         });
 
         this.copy_link.addEventListener("click", () =>
         {
-            const id = window.location.hash.slice(1).split("?")[0] || this.client.polyfight_connection.polyfight_connection?.url.split("/")[0].split("?")[0];
+            const id = window.location.hash.slice(1).split("?")[0] || this.client.tankwager_connection.tankwager_connection?.url.split("/")[0].split("?")[0];
             if (!id) return;
 
             /** @ts-ignore */
@@ -508,7 +508,7 @@ export default class Elements
                 showCancelButton: false,
                 showCloseButton: true,
                 input: "text",
-                inputValue: window.location.origin + window.location.pathname + `#${id}?region=${this.client.polyfight_connection.current_server?.region.toLowerCase()}`,
+                inputValue: window.location.origin + window.location.pathname + `#${id}?region=${this.client.tankwager_connection.current_server?.region.toLowerCase()}`,
                 inputAttributes:
                 {
                     readonly: true,
@@ -519,7 +519,7 @@ export default class Elements
             {
                 if (result.isConfirmed)
                 {
-                    navigator.clipboard.writeText(window.location.origin + window.location.pathname + `#${id}?region=${this.client.polyfight_connection.current_server?.region.toLowerCase()}`);
+                    navigator.clipboard.writeText(window.location.origin + window.location.pathname + `#${id}?region=${this.client.tankwager_connection.current_server?.region.toLowerCase()}`);
                     /** @ts-ignore */
                     window.Swal.fire({ icon: "success", title: "Link copied to clipboard!" });
                 }
@@ -905,7 +905,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             document.body.style.backgroundColor = window.theme_state.INBOUNDS_FILL;
 
             refresh_config();
-            this.client.polyfight_canvas.generate_spritesheet();
+            this.client.tankwager_canvas.generate_spritesheet();
         };
 
         /** @ts-ignore */
@@ -913,7 +913,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
 
         const refresh_current_arena = () =>
         {
-            this.client.polyfight_connection.packet_handler.write_arena_update();
+            this.client.tankwager_connection.packet_handler.write_arena_update();
             this.arena_config.innerHTML = "";
 
             for (const option of ARENA_CONFIG)
@@ -1395,7 +1395,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         {
             if (event.key == "Enter" && this.clan_textbox.value.length > 0)
             {
-                this.client.polyfight_connection.packet_handler.write_clan(0, this.clan_textbox.value);
+                this.client.tankwager_connection.packet_handler.write_clan(0, this.clan_textbox.value);
                 this.clan_textbox.value = "";
             };
         });
@@ -1404,12 +1404,12 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         {
             if (this.clan_create.innerText.includes("Create") && this.clan_textbox.value.length > 0)
             {
-                this.client.polyfight_connection.packet_handler.write_clan(0, this.clan_textbox.value);
+                this.client.tankwager_connection.packet_handler.write_clan(0, this.clan_textbox.value);
                 this.clan_textbox.value = "";
             }
             else if (this.clan_create.innerText.includes("Leave"))
             {
-                this.client.polyfight_connection.packet_handler.write_clan(2);
+                this.client.tankwager_connection.packet_handler.write_clan(2);
             };
         });
 
@@ -1427,9 +1427,9 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         });
         session.refresh();
 
-        this.client.polyfight_canvas.minimap_canvas.addEventListener("click", () =>
+        this.client.tankwager_canvas.minimap_canvas.addEventListener("click", () =>
         {
-            this.client.polyfight_connection.packet_handler.write_clan(5);
+            this.client.tankwager_connection.packet_handler.write_clan(5);
         });
 
         if (!window.localStorage.getItem("has_visited"))
@@ -1453,14 +1453,14 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         window.addEventListener("contextmenu", (event: MouseEvent) => event.preventDefault());
         window.addEventListener("mousemove", (event: MouseEvent) =>
         {
-            let is_zoom = this.client.entity.identity_id == EntityIdentityIds.Predator && ((this.client.polyfight_canvas.inputs & Inputs.Repel) == Inputs.Repel);
+            let is_zoom = this.client.entity.identity_id == EntityIdentityIds.Predator && ((this.client.tankwager_canvas.inputs & Inputs.Repel) == Inputs.Repel);
 
-            if (this.client.polyfight_canvas.auto_spin == SpinType.None && this.client.entity.identity.rotators === undefined && !this.client.polyfight_canvas.lock_mouse)
+            if (this.client.tankwager_canvas.auto_spin == SpinType.None && this.client.entity.identity.rotators === undefined && !this.client.tankwager_canvas.lock_mouse)
             {
-                this.client.polyfight_canvas.mouse.x = event.clientX * window.devicePixelRatio - (this.client.polyfight_canvas.canvas.width / 2);
-                this.client.polyfight_canvas.mouse.y = event.clientY * window.devicePixelRatio - (this.client.polyfight_canvas.canvas.height / 2);
+                this.client.tankwager_canvas.mouse.x = event.clientX * window.devicePixelRatio - (this.client.tankwager_canvas.canvas.width / 2);
+                this.client.tankwager_canvas.mouse.y = event.clientY * window.devicePixelRatio - (this.client.tankwager_canvas.canvas.height / 2);
 
-                const canvas_transform = this.client.polyfight_canvas.canvas_transform;
+                const canvas_transform = this.client.tankwager_canvas.canvas_transform;
                 const absolute_position = new Vector(canvas_transform.a * this.client.entity.position.x + canvas_transform.e, canvas_transform.d * this.client.entity.position.y + canvas_transform.f);
 
                 if (is_zoom)
@@ -1469,8 +1469,8 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                     // this.client.canvas.mouse.y -= absolute_position.y;
                 }
 
-                const translated_mouse = this.client.polyfight_canvas.mouse.clone.add(new Vector(this.client.polyfight_canvas.canvas.width / 2, this.client.polyfight_canvas.canvas.height / 2));
-                const inverse_transform = this.client.polyfight_canvas.canvas_transform.inverse();
+                const translated_mouse = this.client.tankwager_canvas.mouse.clone.add(new Vector(this.client.tankwager_canvas.canvas.width / 2, this.client.tankwager_canvas.canvas.height / 2));
+                const inverse_transform = this.client.tankwager_canvas.canvas_transform.inverse();
                 const mouse = new Vector(inverse_transform.a * translated_mouse.x + inverse_transform.e, inverse_transform.d * translated_mouse.y + inverse_transform.f);
 
                 this.client.entity.target_angle = this.client.entity.angle = mouse.angle(this.client.entity.position);
@@ -1478,20 +1478,20 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
 
             
             // Stats buttons.
-            let x = event.clientX - this.client.polyfight_canvas.stats_canvas.getBoundingClientRect().left;
-            let y = event.clientY - this.client.polyfight_canvas.stats_canvas.getBoundingClientRect().top;
+            let x = event.clientX - this.client.tankwager_canvas.stats_canvas.getBoundingClientRect().left;
+            let y = event.clientY - this.client.tankwager_canvas.stats_canvas.getBoundingClientRect().top;
 
             // check if mouse is hovering over the canvas
-            if (x < 0 || x > this.client.polyfight_canvas.stats_canvas.width || y < 0 || y > this.client.polyfight_canvas.stats_canvas.height)
+            if (x < 0 || x > this.client.tankwager_canvas.stats_canvas.width || y < 0 || y > this.client.tankwager_canvas.stats_canvas.height)
             {
-                this.client.polyfight_canvas.stats.target_opacity = 1;
+                this.client.tankwager_canvas.stats.target_opacity = 1;
             }
             else
             {
-                this.client.polyfight_canvas.stats.target_opacity = 0;
+                this.client.tankwager_canvas.stats.target_opacity = 0;
             };
 
-            const buttons = this.client.polyfight_canvas.stats_buttons;
+            const buttons = this.client.tankwager_canvas.stats_buttons;
             let hovering = false;
 
             for (const button of buttons)
@@ -1504,23 +1504,23 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                 if (translated_x > 0 && translated_x < button.width && translated_y > 0 && translated_y < button.height)
                 {
                     button.hovered = true; hovering = true;
-                    this.client.polyfight_canvas.stats_canvas.style.cursor = "pointer";
+                    this.client.tankwager_canvas.stats_canvas.style.cursor = "pointer";
                     return;
                 } else button.hovered = false;
             }
 
             // Upgrade tank buttons.
-            if (this.client.polyfight_canvas.upgrade_tanks.current_upgrades.length != 0)
+            if (this.client.tankwager_canvas.upgrade_tanks.current_upgrades.length != 0)
             {
                 let u_hover = false;
-                let ux = event.clientX - this.client.polyfight_canvas.upgrade_tanks_canvas.getBoundingClientRect().left;
-                let uy = event.clientY - this.client.polyfight_canvas.upgrade_tanks_canvas.getBoundingClientRect().top;
+                let ux = event.clientX - this.client.tankwager_canvas.upgrade_tanks_canvas.getBoundingClientRect().left;
+                let uy = event.clientY - this.client.tankwager_canvas.upgrade_tanks_canvas.getBoundingClientRect().top;
     
-                const upgrade_buttons = this.client.polyfight_canvas.upgrade_tanks_buttons;
+                const upgrade_buttons = this.client.tankwager_canvas.upgrade_tanks_buttons;
                 for (let i = 0; i < upgrade_buttons.length; ++i)
                 {
                     let button = upgrade_buttons[i];
-                    if (button.disabled || this.client.polyfight_canvas.upgrade_tanks.current_upgrades[i] === undefined) continue;
+                    if (button.disabled || this.client.tankwager_canvas.upgrade_tanks.current_upgrades[i] === undefined) continue;
     
                     let translated_x = ux - button.x;
                     let translated_y = uy - button.y;
@@ -1528,15 +1528,15 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                     if (translated_x > 0 && translated_x < button.width && translated_y > 0 && translated_y < button.height)
                     {
                         u_hover = true; button.hovered = true;
-                        this.client.polyfight_canvas.upgrade_tanks_canvas.style.cursor = "pointer";
+                        this.client.tankwager_canvas.upgrade_tanks_canvas.style.cursor = "pointer";
                         return;
                     } else button.hovered = false;
                 };
                 
                 // Dismiss upgrades button.
-                if (this.client.polyfight_canvas.upgrade_tanks.current_upgrades.length != 0 || this.client.polyfight_canvas.upgrade_tanks.dismissed)
+                if (this.client.tankwager_canvas.upgrade_tanks.current_upgrades.length != 0 || this.client.tankwager_canvas.upgrade_tanks.dismissed)
                 {
-                    let dismiss_button = this.client.polyfight_canvas.upgrade_tanks_close_button;
+                    let dismiss_button = this.client.tankwager_canvas.upgrade_tanks_close_button;
                     if (dismiss_button === null) return;
 
                     let translated_x = ux - dismiss_button.x;
@@ -1545,21 +1545,21 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                     if (translated_x > 0 && translated_x < dismiss_button.width && translated_y > 0 && translated_y < dismiss_button.height)
                     {
                         dismiss_button.hovered = true;
-                        this.client.polyfight_canvas.upgrade_tanks_canvas.style.cursor = "pointer";
+                        this.client.tankwager_canvas.upgrade_tanks_canvas.style.cursor = "pointer";
                         return;
                     } else dismiss_button.hovered = false;
                 }
 
-                if (!u_hover) this.client.polyfight_canvas.upgrade_tanks_canvas.style.cursor = "default";
-            } else this.client.polyfight_canvas.upgrade_tanks_canvas.style.cursor = "default";
+                if (!u_hover) this.client.tankwager_canvas.upgrade_tanks_canvas.style.cursor = "default";
+            } else this.client.tankwager_canvas.upgrade_tanks_canvas.style.cursor = "default";
 
             // Death screen buttons.
-            let dx = event.clientX - this.client.polyfight_canvas.canvas.getBoundingClientRect().left; // todo not compliant with dpr
-            let dy = event.clientY - this.client.polyfight_canvas.canvas.getBoundingClientRect().top;
+            let dx = event.clientX - this.client.tankwager_canvas.canvas.getBoundingClientRect().left; // todo not compliant with dpr
+            let dy = event.clientY - this.client.tankwager_canvas.canvas.getBoundingClientRect().top;
 
-            const death_buttons = this.client.polyfight_canvas.death_buttons;
+            const death_buttons = this.client.tankwager_canvas.death_buttons;
             if (death_buttons.length == 0) {
-                document.body.style.cursor = this.client.polyfight_canvas.canvas.style.cursor = "default";
+                document.body.style.cursor = this.client.tankwager_canvas.canvas.style.cursor = "default";
             }
 
             for (const button of death_buttons)
@@ -1572,25 +1572,25 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                 if (translated_x > 0 && translated_x < button.width && translated_y > 0 && translated_y < button.height)
                 {
                     button.hovered = true; hovering = true;
-                    document.body.style.cursor = this.client.polyfight_canvas.canvas.style.cursor = "pointer";
+                    document.body.style.cursor = this.client.tankwager_canvas.canvas.style.cursor = "pointer";
                     return;
                 } else { 
                     button.hovered = false;
-                    document.body.style.cursor = this.client.polyfight_canvas.canvas.style.cursor = "default";
+                    document.body.style.cursor = this.client.tankwager_canvas.canvas.style.cursor = "default";
                 }
             }
 
-            if (!hovering) this.client.polyfight_canvas.stats_canvas.style.cursor = "default";
+            if (!hovering) this.client.tankwager_canvas.stats_canvas.style.cursor = "default";
         });
 
-        this.client.polyfight_canvas.stats_canvas.addEventListener("mousedown", (event: MouseEvent) =>
+        this.client.tankwager_canvas.stats_canvas.addEventListener("mousedown", (event: MouseEvent) =>
         {
             if (event.button != 0) return;
 
-            let x = event.clientX - this.client.polyfight_canvas.stats_canvas.getBoundingClientRect().left;
-            let y = event.clientY - this.client.polyfight_canvas.stats_canvas.getBoundingClientRect().top;
+            let x = event.clientX - this.client.tankwager_canvas.stats_canvas.getBoundingClientRect().left;
+            let y = event.clientY - this.client.tankwager_canvas.stats_canvas.getBoundingClientRect().top;
 
-            const buttons = this.client.polyfight_canvas.stats_buttons;
+            const buttons = this.client.tankwager_canvas.stats_buttons;
             let button_clicked = false;
             for (let idx = 0; idx < buttons.length; ++idx)
             {
@@ -1608,24 +1608,24 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                     button_clicked = true;
                     this.purge_all_stats = false;
 
-                    if (this.client.polyfight_canvas.stats.available_stat_points == 0)
+                    if (this.client.tankwager_canvas.stats.available_stat_points == 0)
                     {
                         if (this.last_key == "KeyM")
                         {
-                            const len = this.client.polyfight_canvas.stats.preloaded_stats.filter(x => x == idx).length;
-                            for (let i = this.client.polyfight_canvas.stats.stats_value[idx] + len; i < this.client.polyfight_canvas.stats.max_stats_value[idx]; ++i)
+                            const len = this.client.tankwager_canvas.stats.preloaded_stats.filter(x => x == idx).length;
+                            for (let i = this.client.tankwager_canvas.stats.stats_value[idx] + len; i < this.client.tankwager_canvas.stats.max_stats_value[idx]; ++i)
                             {
-                                if (this.client.polyfight_canvas.stats.max_stat_points < this.client.polyfight_canvas.stats.stats_value.reduce((a, b) => a + b, 0) + this.client.polyfight_canvas.stats.preloaded_stats.length) break;
-                                this.client.polyfight_canvas.stats.preloaded_stats.push(idx);
+                                if (this.client.tankwager_canvas.stats.max_stat_points < this.client.tankwager_canvas.stats.stats_value.reduce((a, b) => a + b, 0) + this.client.tankwager_canvas.stats.preloaded_stats.length) break;
+                                this.client.tankwager_canvas.stats.preloaded_stats.push(idx);
                             }
                         }
                         else if (this.last_key == "KeyU")
                         {
-                            const len = this.client.polyfight_canvas.stats.preloaded_stats.filter(x => x == idx).length;
-                            if (this.client.polyfight_canvas.stats.stats_value[idx] + len < this.client.polyfight_canvas.stats.max_stats_value[idx])
+                            const len = this.client.tankwager_canvas.stats.preloaded_stats.filter(x => x == idx).length;
+                            if (this.client.tankwager_canvas.stats.stats_value[idx] + len < this.client.tankwager_canvas.stats.max_stats_value[idx])
                             {
-                                if (this.client.polyfight_canvas.stats.max_stat_points < this.client.polyfight_canvas.stats.stats_value.reduce((a, b) => a + b, 0) + this.client.polyfight_canvas.stats.preloaded_stats.length) return;
-                                this.client.polyfight_canvas.stats.preloaded_stats.push(idx);
+                                if (this.client.tankwager_canvas.stats.max_stat_points < this.client.tankwager_canvas.stats.stats_value.reduce((a, b) => a + b, 0) + this.client.tankwager_canvas.stats.preloaded_stats.length) return;
+                                this.client.tankwager_canvas.stats.preloaded_stats.push(idx);
                             }
                         }
                     } else button.click();
@@ -1634,22 +1634,22 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             };
         });
 
-        this.client.polyfight_canvas.upgrade_tanks_canvas.addEventListener("mousedown", (event: MouseEvent) =>
+        this.client.tankwager_canvas.upgrade_tanks_canvas.addEventListener("mousedown", (event: MouseEvent) =>
         {
-            if (this.client.polyfight_canvas.upgrade_tanks.current_upgrades.length != 0)
+            if (this.client.tankwager_canvas.upgrade_tanks.current_upgrades.length != 0)
             {
                 if (event.button != 0) return;
                 // event.stopImmediatePropagation();
 
                 // Upgrade tank buttons.
-                let ux = event.clientX - this.client.polyfight_canvas.upgrade_tanks_canvas.getBoundingClientRect().left;
-                let uy = event.clientY - this.client.polyfight_canvas.upgrade_tanks_canvas.getBoundingClientRect().top;
+                let ux = event.clientX - this.client.tankwager_canvas.upgrade_tanks_canvas.getBoundingClientRect().left;
+                let uy = event.clientY - this.client.tankwager_canvas.upgrade_tanks_canvas.getBoundingClientRect().top;
     
-                const upgrade_buttons = this.client.polyfight_canvas.upgrade_tanks_buttons;
+                const upgrade_buttons = this.client.tankwager_canvas.upgrade_tanks_buttons;
                 for (let i = 0; i < upgrade_buttons.length; ++i)
                 {
                     let button = upgrade_buttons[i];
-                    if (button.disabled || this.client.polyfight_canvas.upgrade_tanks.current_upgrades[i] === undefined) continue;
+                    if (button.disabled || this.client.tankwager_canvas.upgrade_tanks.current_upgrades[i] === undefined) continue;
     
                     let translated_x = ux - button.x;
                     let translated_y = uy - button.y;
@@ -1664,16 +1664,16 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                 };
             }
 
-            if (this.client.polyfight_canvas.upgrade_tanks.current_upgrades.length != 0 || this.client.polyfight_canvas.upgrade_tanks.dismissed)
+            if (this.client.tankwager_canvas.upgrade_tanks.current_upgrades.length != 0 || this.client.tankwager_canvas.upgrade_tanks.dismissed)
             {
                 if (event.button != 0) return;
                 // event.stopImmediatePropagation();
 
-                let ux = event.clientX - this.client.polyfight_canvas.upgrade_tanks_canvas.getBoundingClientRect().left;
-                let uy = event.clientY - this.client.polyfight_canvas.upgrade_tanks_canvas.getBoundingClientRect().top;
+                let ux = event.clientX - this.client.tankwager_canvas.upgrade_tanks_canvas.getBoundingClientRect().left;
+                let uy = event.clientY - this.client.tankwager_canvas.upgrade_tanks_canvas.getBoundingClientRect().top;
 
                 // Dismiss upgrades button.
-                let dismiss_button = this.client.polyfight_canvas.upgrade_tanks_close_button!;
+                let dismiss_button = this.client.tankwager_canvas.upgrade_tanks_close_button!;
                 if (dismiss_button === null) return;
 
                 let translated_x = ux - dismiss_button.x;
@@ -1693,10 +1693,10 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             // if (event.button != 0) return;
             
             // Death screen buttons.
-            let dx = event.clientX - this.client.polyfight_canvas.canvas.getBoundingClientRect().left;
-            let dy = event.clientY - this.client.polyfight_canvas.canvas.getBoundingClientRect().top;
+            let dx = event.clientX - this.client.tankwager_canvas.canvas.getBoundingClientRect().left;
+            let dy = event.clientY - this.client.tankwager_canvas.canvas.getBoundingClientRect().top;
 
-            const death_buttons = this.client.polyfight_canvas.death_buttons;
+            const death_buttons = this.client.tankwager_canvas.death_buttons;
             for (const button of death_buttons)
             {
                 if (!button || button.disabled) continue;
@@ -1714,29 +1714,29 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
 
             if (this.client.entity.dying_phase == DyingPhase.Alive)
             {
-                if (event.button == 0) this.client.polyfight_canvas.inputs |= Inputs.Shoot;
+                if (event.button == 0) this.client.tankwager_canvas.inputs |= Inputs.Shoot;
                 if (event.button == 2)
                 {
-                    this.client.polyfight_canvas.inputs |= Inputs.Repel;
+                    this.client.tankwager_canvas.inputs |= Inputs.Repel;
                     if (this.client.entity.identity_id == EntityIdentityIds.Predator)
                     {
                         this.client.entity.zoom_translation = this.client.entity.angle;
-                        this.client.polyfight_canvas.zoom_pos = this.client.entity.position.clone;
+                        this.client.tankwager_canvas.zoom_pos = this.client.entity.position.clone;
                     }
                 }
             }
         });
 
-        this.client.polyfight_canvas.stats_canvas.addEventListener("mouseup", (event: MouseEvent) =>
+        this.client.tankwager_canvas.stats_canvas.addEventListener("mouseup", (event: MouseEvent) =>
         {
             if (event.button != 0) return;
             // event.stopImmediatePropagation();
 
             // Stats buttons.
-            let x = event.clientX - this.client.polyfight_canvas.stats_canvas.getBoundingClientRect().left;
-            let y = event.clientY - this.client.polyfight_canvas.stats_canvas.getBoundingClientRect().top;
+            let x = event.clientX - this.client.tankwager_canvas.stats_canvas.getBoundingClientRect().left;
+            let y = event.clientY - this.client.tankwager_canvas.stats_canvas.getBoundingClientRect().top;
 
-            const buttons = this.client.polyfight_canvas.stats_buttons;
+            const buttons = this.client.tankwager_canvas.stats_buttons;
             for (const button of buttons)
             {
                 if (!button || button.disabled) continue;
@@ -1753,22 +1753,22 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             }; 
         });
 
-        this.client.polyfight_canvas.upgrade_tanks_canvas.addEventListener("mouseup", (event: MouseEvent) =>
+        this.client.tankwager_canvas.upgrade_tanks_canvas.addEventListener("mouseup", (event: MouseEvent) =>
         {
             // Upgrade tank buttons.
-            if (this.client.polyfight_canvas.upgrade_tanks.current_upgrades.length != 0)
+            if (this.client.tankwager_canvas.upgrade_tanks.current_upgrades.length != 0)
             {
                 if (event.button != 0) return;
                 // event.stopImmediatePropagation();
 
-                let ux = event.clientX - this.client.polyfight_canvas.upgrade_tanks_canvas.getBoundingClientRect().left;
-                let uy = event.clientY - this.client.polyfight_canvas.upgrade_tanks_canvas.getBoundingClientRect().top;
+                let ux = event.clientX - this.client.tankwager_canvas.upgrade_tanks_canvas.getBoundingClientRect().left;
+                let uy = event.clientY - this.client.tankwager_canvas.upgrade_tanks_canvas.getBoundingClientRect().top;
     
-                const upgrade_buttons = this.client.polyfight_canvas.upgrade_tanks_buttons;
+                const upgrade_buttons = this.client.tankwager_canvas.upgrade_tanks_buttons;
                 for (let i = 0; i < upgrade_buttons.length; ++i)
                 {
                     let button = upgrade_buttons[i];
-                    if (button.disabled || this.client.polyfight_canvas.upgrade_tanks.current_upgrades[i] === undefined) continue;
+                    if (button.disabled || this.client.tankwager_canvas.upgrade_tanks.current_upgrades[i] === undefined) continue;
     
                     let translated_x = ux - button.x;
                     let translated_y = uy - button.y;
@@ -1786,10 +1786,10 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         window.addEventListener("mouseup", (event: MouseEvent) =>
         {
             // Death screen buttons.
-            let dx = event.clientX - this.client.polyfight_canvas.canvas.getBoundingClientRect().left;
-            let dy = event.clientY - this.client.polyfight_canvas.canvas.getBoundingClientRect().top;
+            let dx = event.clientX - this.client.tankwager_canvas.canvas.getBoundingClientRect().left;
+            let dy = event.clientY - this.client.tankwager_canvas.canvas.getBoundingClientRect().top;
 
-            const death_buttons = this.client.polyfight_canvas.death_buttons;
+            const death_buttons = this.client.tankwager_canvas.death_buttons;
             for (const button of death_buttons)
             {
                 if (!button || button.disabled) continue;
@@ -1804,20 +1804,20 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                 };
             }
 
-            if (event.button == 0) this.client.polyfight_canvas.inputs = this.client.polyfight_canvas.inputs & ~Inputs.Shoot;
+            if (event.button == 0) this.client.tankwager_canvas.inputs = this.client.tankwager_canvas.inputs & ~Inputs.Shoot;
             if (event.button == 2)
             {
-                this.client.polyfight_canvas.inputs = this.client.polyfight_canvas.inputs & ~Inputs.Repel;
+                this.client.tankwager_canvas.inputs = this.client.tankwager_canvas.inputs & ~Inputs.Repel;
                 if (this.client.entity.identity_id == EntityIdentityIds.Predator)
                 {
                     // this.client.entity.zoom_translation = 0.0;
-                    this.client.polyfight_canvas.zoom_pos = new Vector(0, 0);
+                    this.client.tankwager_canvas.zoom_pos = new Vector(0, 0);
                 }
             };
         });
 
         window.addEventListener("touchstart", async (event: TouchEvent) => {
-            this.client.polyfight_canvas.is_mobile = true;
+            this.client.tankwager_canvas.is_mobile = true;
         });
 
         window.addEventListener("wheel", (event: WheelEvent) =>
@@ -1839,11 +1839,11 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         this.chat_input.addEventListener("keydown", (event: KeyboardEvent) => {
             if (event.key == "Enter")
             {
-                this.client.polyfight_canvas.chat_information.force_open = this.client.polyfight_canvas.chat_information.typing = !this.client.polyfight_canvas.chat_information.typing;
+                this.client.tankwager_canvas.chat_information.force_open = this.client.tankwager_canvas.chat_information.typing = !this.client.tankwager_canvas.chat_information.typing;
 
-                if (this.client.polyfight_elements.chat_input.value.length > 0) this.client.polyfight_connection.packet_handler.write_chat(this.client.polyfight_elements.chat_input.value);
+                if (this.client.tankwager_elements.chat_input.value.length > 0) this.client.tankwager_connection.packet_handler.write_chat(this.client.tankwager_elements.chat_input.value);
                 else {
-                    this.client.polyfight_connection.packet_handler.write_type();
+                    this.client.tankwager_connection.packet_handler.write_type();
                 }
 
                 this.chat_input.value = "";
@@ -1862,18 +1862,18 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                 this.stats_leaderboard_modal_close_on_click();
                 this.trophy_leaderboard_close_on_click();
                 this.discord_button_close_on_click();
-                this.client.polyfight_canvas.chat_information.typing = false;
-                this.client.polyfight_canvas.chat_information.force_open = false;
+                this.client.tankwager_canvas.chat_information.typing = false;
+                this.client.tankwager_canvas.chat_information.force_open = false;
 
                 if (this.chat_input.style.display == "block") {
                     this.chat_input.style.display = "none";
-                    this.client.polyfight_connection.packet_handler.write_type();
+                    this.client.tankwager_connection.packet_handler.write_type();
                 }
             }
 
             if (document.activeElement == this.clan_textbox || document.activeElement == this.chat_input) return;
 
-            // if (this.client.polyfight_canvas.chat_information.typing)
+            // if (this.client.tankwager_canvas.chat_information.typing)
             // {
             //     if (event.key.length == 1)
             //     {
@@ -1891,27 +1891,27 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
 
             if (event.code == "KeyE" && this.client.entity.dying_phase == DyingPhase.Alive)
             {
-                this.client.polyfight_canvas.auto_fire = !this.client.polyfight_canvas.auto_fire;
-                this.client.polyfight_canvas.add_notification({ message: this.client.polyfight_canvas.auto_fire ? "Auto Fire: ON" : "Auto Fire: OFF", r: 0, g: 0, b: 255 });
+                this.client.tankwager_canvas.auto_fire = !this.client.tankwager_canvas.auto_fire;
+                this.client.tankwager_canvas.add_notification({ message: this.client.tankwager_canvas.auto_fire ? "Auto Fire: ON" : "Auto Fire: OFF", r: 0, g: 0, b: 255 });
             }
             else if (event.code == "KeyC" && this.client.entity.dying_phase == DyingPhase.Alive)
             {
-                if (this.client.polyfight_canvas.auto_spin == SpinType.Normal) this.client.polyfight_canvas.auto_spin = SpinType.None;
-                else this.client.polyfight_canvas.auto_spin = SpinType.Normal;
+                if (this.client.tankwager_canvas.auto_spin == SpinType.Normal) this.client.tankwager_canvas.auto_spin = SpinType.None;
+                else this.client.tankwager_canvas.auto_spin = SpinType.Normal;
 
-                this.client.polyfight_canvas.add_notification({ message: this.client.polyfight_canvas.auto_spin ? "Auto Spin: ON" : "Auto Spin: OFF", r: 0, g: 0, b: 255 });
+                this.client.tankwager_canvas.add_notification({ message: this.client.tankwager_canvas.auto_spin ? "Auto Spin: ON" : "Auto Spin: OFF", r: 0, g: 0, b: 255 });
             }
             else if (event.code == "KeyL" && this.client.entity.dying_phase == DyingPhase.Alive)
             {
-                this.client.polyfight_canvas.lock_mouse = !this.client.polyfight_canvas.lock_mouse;
-                this.client.polyfight_canvas.add_notification({ message: this.client.polyfight_canvas.lock_mouse ? "Mouse Lock: ON" : "Mouse Lock: OFF", r: 0, g: 0, b: 255 });
+                this.client.tankwager_canvas.lock_mouse = !this.client.tankwager_canvas.lock_mouse;
+                this.client.tankwager_canvas.add_notification({ message: this.client.tankwager_canvas.lock_mouse ? "Mouse Lock: ON" : "Mouse Lock: OFF", r: 0, g: 0, b: 255 });
             }
             else if (event.code == "KeyT" && this.client.entity.dying_phase == DyingPhase.Alive)
             {
-                if (this.client.polyfight_canvas.auto_spin == SpinType.Tbag) this.client.polyfight_canvas.auto_spin = SpinType.None;
-                else this.client.polyfight_canvas.auto_spin = SpinType.Tbag;
+                if (this.client.tankwager_canvas.auto_spin == SpinType.Tbag) this.client.tankwager_canvas.auto_spin = SpinType.None;
+                else this.client.tankwager_canvas.auto_spin = SpinType.Tbag;
 
-                this.client.polyfight_canvas.add_notification({ message: this.client.polyfight_canvas.auto_spin ? "T-Bag: ON" : "T-Bag: OFF", r: 0, g: 0, b: 255 });
+                this.client.tankwager_canvas.add_notification({ message: this.client.tankwager_canvas.auto_spin ? "T-Bag: ON" : "T-Bag: OFF", r: 0, g: 0, b: 255 });
             }
             else if (event.key == "Enter")
             {
@@ -1925,33 +1925,33 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                     {
                         this.client.entity.dying_phase = DyingPhase.None;
                         this.container.classList.add("show");
-                         this.client.polyfight_canvas.minimap_canvas.style.display = "none";
-                        this.client.polyfight_canvas.death_buttons = [];
+                         this.client.tankwager_canvas.minimap_canvas.style.display = "none";
+                        this.client.tankwager_canvas.death_buttons = [];
                     }
                 }
                 else if (this.client.entity.dying_phase == DyingPhase.Alive)
                 {
-                    this.client.polyfight_canvas.chat_information.force_open = this.client.polyfight_canvas.chat_information.typing = !this.client.polyfight_canvas.chat_information.typing;
-                    if (!this.client.polyfight_canvas.chat_information.typing)
+                    this.client.tankwager_canvas.chat_information.force_open = this.client.tankwager_canvas.chat_information.typing = !this.client.tankwager_canvas.chat_information.typing;
+                    if (!this.client.tankwager_canvas.chat_information.typing)
                     {
-                        if (this.client.polyfight_elements.chat_input.value.length > 0) this.client.polyfight_connection.packet_handler.write_chat(this.client.polyfight_elements.chat_input.value);
+                        if (this.client.tankwager_elements.chat_input.value.length > 0) this.client.tankwager_connection.packet_handler.write_chat(this.client.tankwager_elements.chat_input.value);
                         else {
-                            this.client.polyfight_connection.packet_handler.write_type();
+                            this.client.tankwager_connection.packet_handler.write_type();
                         }
 
-                        this.client.polyfight_elements.chat_input.value = "";
+                        this.client.tankwager_elements.chat_input.value = "";
                     } else {
-                        this.client.polyfight_connection.packet_handler.write_type();
+                        this.client.tankwager_connection.packet_handler.write_type();
                     }
 
                     this.chat_input.value = "";
-                    this.chat_input.style.display = this.client.polyfight_canvas.chat_information.typing ? "block" : "none";
+                    this.chat_input.style.display = this.client.tankwager_canvas.chat_information.typing ? "block" : "none";
                     this.chat_input.focus();
                 }
             }
             else if (event.code == "KeyM" || event.code == "KeyU")
             {
-                this.client.polyfight_canvas.stats_buttons.forEach(button => {
+                this.client.tankwager_canvas.stats_buttons.forEach(button => {
                     if (button) button.disabled = false;
                 });
 
@@ -1966,30 +1966,30 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                 this.purge_all_stats = false;
 
                 const index = parseInt(event.code[event.code.length - 1]) - 1;
-                if (index >= 0 && index < this.client.polyfight_canvas.stats_buttons.length)
+                if (index >= 0 && index < this.client.tankwager_canvas.stats_buttons.length)
                 {
-                    const button = this.client.polyfight_canvas.stats_buttons[index];
+                    const button = this.client.tankwager_canvas.stats_buttons[index];
                     if (!button?.disabled)
                     {
                         if (this.last_key == "KeyM")
                         {
-                            const len = this.client.polyfight_canvas.stats.preloaded_stats.filter(x => x == index).length;
+                            const len = this.client.tankwager_canvas.stats.preloaded_stats.filter(x => x == index).length;
 
-                            for (let i = this.client.polyfight_canvas.stats.stats_value[index] + len; i < this.client.polyfight_canvas.stats.max_stats_value[index]; ++i)
+                            for (let i = this.client.tankwager_canvas.stats.stats_value[index] + len; i < this.client.tankwager_canvas.stats.max_stats_value[index]; ++i)
                             {
-                                if (this.client.polyfight_canvas.stats.available_stat_points > 0) button.click();
-                                if (this.client.polyfight_canvas.stats.max_stat_points < this.client.polyfight_canvas.stats.stats_value.reduce((a, b) => a + b, 0) + this.client.polyfight_canvas.stats.preloaded_stats.length) break;
+                                if (this.client.tankwager_canvas.stats.available_stat_points > 0) button.click();
+                                if (this.client.tankwager_canvas.stats.max_stat_points < this.client.tankwager_canvas.stats.stats_value.reduce((a, b) => a + b, 0) + this.client.tankwager_canvas.stats.preloaded_stats.length) break;
 
-                                else this.client.polyfight_canvas.stats.preloaded_stats.push(index);
+                                else this.client.tankwager_canvas.stats.preloaded_stats.push(index);
                             }
                         }
                         else if (this.last_key == "KeyU")
                         {
-                            const len = this.client.polyfight_canvas.stats.preloaded_stats.filter(x => x == index).length;
-                            if (this.client.polyfight_canvas.stats.stats_value[index] + len < this.client.polyfight_canvas.stats.max_stats_value[index])
+                            const len = this.client.tankwager_canvas.stats.preloaded_stats.filter(x => x == index).length;
+                            if (this.client.tankwager_canvas.stats.stats_value[index] + len < this.client.tankwager_canvas.stats.max_stats_value[index])
                             {
-                                if (this.client.polyfight_canvas.stats.max_stat_points < this.client.polyfight_canvas.stats.stats_value.reduce((a, b) => a + b, 0) + this.client.polyfight_canvas.stats.preloaded_stats.length) return;
-                                this.client.polyfight_canvas.stats.preloaded_stats.push(index);
+                                if (this.client.tankwager_canvas.stats.max_stat_points < this.client.tankwager_canvas.stats.stats_value.reduce((a, b) => a + b, 0) + this.client.tankwager_canvas.stats.preloaded_stats.length) return;
+                                this.client.tankwager_canvas.stats.preloaded_stats.push(index);
                             }
                         } else button.click();
                     }
@@ -1999,11 +1999,11 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             let key_value: Inputs | undefined;
             if ((key_value = InputMap.get(event.code)) != undefined)
             {
-                this.client.polyfight_canvas.inputs |= key_value!;
+                this.client.tankwager_canvas.inputs |= key_value!;
                 if (key_value == Inputs.Repel && this.client.entity.identity_id == EntityIdentityIds.Predator)
                 {
                     this.client.entity.zoom_translation = this.client.entity.angle;
-                    this.client.polyfight_canvas.zoom_pos = this.client.entity.position.clone;
+                    this.client.tankwager_canvas.zoom_pos = this.client.entity.position.clone;
                 }
             };
         });
@@ -2012,16 +2012,16 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         {
             if (["KeyU", "KeyM"].includes(event.code))
             {
-                this.client.polyfight_canvas.stats.target_opacity = 1;
+                this.client.tankwager_canvas.stats.target_opacity = 1;
                 this.last_key = this.key_held = "";
-                this.client.polyfight_canvas.stats_buttons.forEach(button => {
+                this.client.tankwager_canvas.stats_buttons.forEach(button => {
                     if (button) {
-                        button.disabled = this.client.polyfight_canvas.stats.available_stat_points == 0;
+                        button.disabled = this.client.tankwager_canvas.stats.available_stat_points == 0;
                     }
                 });
                 if (this.purge_all_stats)
                 {
-                    this.client.polyfight_canvas.stats.preloaded_stats = [];
+                    this.client.tankwager_canvas.stats.preloaded_stats = [];
                     this.purge_all_stats = false;
                 }
             }
@@ -2029,11 +2029,11 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             let key_value: Inputs | undefined;
             if ((key_value = InputMap.get(event.code)) != undefined)
             {
-                this.client.polyfight_canvas.inputs = this.client.polyfight_canvas.inputs & ~key_value!;
+                this.client.tankwager_canvas.inputs = this.client.tankwager_canvas.inputs & ~key_value!;
                 if (key_value == Inputs.Repel && this.client.entity.identity_id == EntityIdentityIds.Predator)
                 {
                     // this.client.entity.zoom_translation = 0.0;
-                    this.client.polyfight_canvas.zoom_pos = new Vector(0, 0);
+                    this.client.tankwager_canvas.zoom_pos = new Vector(0, 0);
                 }
             };
         });
@@ -2053,7 +2053,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             {
                 if (this.scoring.classList.contains("selected") || this.team.innerText == "Match found!")
                 {
-                    this.client.polyfight_connection.packet_handler.write_spawn(BUILD_ID, this.textbox.value, FINGERPRINT);
+                    this.client.tankwager_connection.packet_handler.write_spawn(BUILD_ID, this.textbox.value, FINGERPRINT);
                 }
                 else
                 {
@@ -2073,13 +2073,13 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                         });
                     }
 
-                    this.client.polyfight_connection.reconnect(url);
+                    this.client.tankwager_connection.reconnect(url);
                     localStorage.setItem("name", this.textbox.value);
 
                     this.team.innerText = "Finding opponent...";
                     this.play_button.classList.add("disabled");
 
-                    this.client.polyfight_connection.polyfight_connection!.addEventListener("open", () =>
+                    this.client.tankwager_connection.tankwager_connection!.addEventListener("open", () =>
                     {
                         const stream = new SwiftStream(0);
 
@@ -2089,7 +2089,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                             for (const build of tank.build) stream.write_uint8(build);
                         }
 
-                        this.client.polyfight_connection.polyfight_connection!.send(stream.out());
+                        this.client.tankwager_connection.tankwager_connection!.send(stream.out());
                     });
                 }
 
@@ -2102,7 +2102,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
     };
 
     public fire_joystick_events(): void {
-        if (this.client.polyfight_canvas.is_mobile) {
+        if (this.client.tankwager_canvas.is_mobile) {
             let mouse = new Vector(0, 0);
 
             this.joystick!.on('move', (evt, data) => {
@@ -2149,13 +2149,13 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                     }
     
                     for (const [key, val] of Object.entries(inputFlags)) {
-                        if (val) this.client.polyfight_canvas.inputs |= Inputs[key as keyof typeof inputFlags];
-                        else this.client.polyfight_canvas.inputs &= ~Inputs[key as keyof typeof inputFlags];
+                        if (val) this.client.tankwager_canvas.inputs |= Inputs[key as keyof typeof inputFlags];
+                        else this.client.tankwager_canvas.inputs &= ~Inputs[key as keyof typeof inputFlags];
                     }
                 } else {
-                    this.client.polyfight_canvas.inputs |= Inputs.Shoot;
+                    this.client.tankwager_canvas.inputs |= Inputs.Shoot;
                     if (this.real_shoot_mode == "R") {
-                        this.client.polyfight_canvas.inputs |= Inputs.Repel;
+                        this.client.tankwager_canvas.inputs |= Inputs.Repel;
                     }
                 
                     let angle = data.angle.radian;
@@ -2163,15 +2163,15 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                     if (angle > Math.PI) angle -= Math.PI * 2;
                     angle *= -1;
     
-                    this.client.polyfight_canvas.mouse.x = data.raw.distance * 5 * Math.cos(angle);
-                    this.client.polyfight_canvas.mouse.y = data.raw.distance * 5 * Math.sin(angle);
+                    this.client.tankwager_canvas.mouse.x = data.raw.distance * 5 * Math.cos(angle);
+                    this.client.tankwager_canvas.mouse.y = data.raw.distance * 5 * Math.sin(angle);
     
-                    this.client.polyfight_canvas.mouse.add(mouse);
+                    this.client.tankwager_canvas.mouse.add(mouse);
     
-                    this.client.polyfight_canvas.mouse.x = constrain(-this.client.polyfight_canvas.canvas.width / 2, this.client.polyfight_canvas.mouse.x, this.client.polyfight_canvas.canvas.width / 2);
-                    this.client.polyfight_canvas.mouse.y = constrain(-this.client.polyfight_canvas.canvas.height / 2, this.client.polyfight_canvas.mouse.y, this.client.polyfight_canvas.canvas.height / 2);
+                    this.client.tankwager_canvas.mouse.x = constrain(-this.client.tankwager_canvas.canvas.width / 2, this.client.tankwager_canvas.mouse.x, this.client.tankwager_canvas.canvas.width / 2);
+                    this.client.tankwager_canvas.mouse.y = constrain(-this.client.tankwager_canvas.canvas.height / 2, this.client.tankwager_canvas.mouse.y, this.client.tankwager_canvas.canvas.height / 2);
     
-                    this.client.entity.target_angle = this.client.entity.angle = this.client.polyfight_canvas.mouse.angle();
+                    this.client.entity.target_angle = this.client.entity.angle = this.client.tankwager_canvas.mouse.angle();
                 }
             });
 
@@ -2179,10 +2179,10 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                 if (this.client.entity.dying_phase != DyingPhase.Alive) return;
 
                 if (data.position.x < window.innerWidth / 2) {
-                    this.client.polyfight_canvas.inputs &= ~(Inputs.Left | Inputs.Right | Inputs.Up | Inputs.Down);
+                    this.client.tankwager_canvas.inputs &= ~(Inputs.Left | Inputs.Right | Inputs.Up | Inputs.Down);
                 } else {
-                    this.client.polyfight_canvas.inputs &= ~(Inputs.Shoot | Inputs.Repel);
-                    mouse = this.client.polyfight_canvas.mouse.clone;
+                    this.client.tankwager_canvas.inputs &= ~(Inputs.Shoot | Inputs.Repel);
+                    mouse = this.client.tankwager_canvas.mouse.clone;
                 }
             });
         }
@@ -2204,7 +2204,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         });
         if (!name.value) return;
 
-        fetch(`${SERVER_URLS[this.client.polyfight_connection.preferred_region].replace("wss", "https").replace("ws", "http")}/register`,
+        fetch(`${SERVER_URLS[this.client.tankwager_connection.preferred_region].replace("wss", "https").replace("ws", "http")}/register`,
         {
             method: "POST",
             credentials: "include",
@@ -2260,13 +2260,13 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
 
         const interval = setInterval(async () =>
         {
-            if (!this.client.polyfight_connection.servers_loaded) return;
+            if (!this.client.tankwager_connection.servers_loaded) return;
 
             if (window.location.hash)
             {
                 const id = window.location.hash.slice(1).split("?")[0];
 
-                if (!session.has_wallet() && this.client.polyfight_connection.servers.some(server => server.id === id && server.host))
+                if (!session.has_wallet() && this.client.tankwager_connection.servers.some(server => server.id === id && server.host))
                 {
                     clearInterval(interval);
                     this.notify_locked();
@@ -2290,30 +2290,30 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                     window.Swal.fire({ icon: "error", title: "Invalid region", text: "The region in your link is invalid." });
                     window.location.hash = "";
                     this.servers.removeChild(span);
-                    await this.client.polyfight_connection.find_servers();
+                    await this.client.tankwager_connection.find_servers();
                     this.reload_servers();
                     this.client.entity.first_server_spawn = true;
                     return;
                 }
 
                 /** @ts-ignore */
-                this.client.polyfight_connection.reconnect(SERVER_URLS[region] + `/scoring?id=${id}`); // TODO remove hardcoding of SERVER_URLS
-                this.client.polyfight_connection.polyfight_connection?.addEventListener("error", async () =>
+                this.client.tankwager_connection.reconnect(SERVER_URLS[region] + `/scoring?id=${id}`); // TODO remove hardcoding of SERVER_URLS
+                this.client.tankwager_connection.tankwager_connection?.addEventListener("error", async () =>
                 {
                     /** @ts-ignore */
                     await window.Swal.fire({ icon: "error", title: "Invalid ID", text: "The ID you entered is invalid, the lobby is full, or you need to connect a wallet to join." });
                     window.location.hash = "";
                     this.servers.removeChild(span);
-                    await this.client.polyfight_connection.find_servers();
+                    await this.client.tankwager_connection.find_servers();
                     this.reload_servers();
                     this.client.entity.first_server_spawn = true;
                 });
 
-                this.client.polyfight_connection.polyfight_connection?.addEventListener("open", () =>
+                this.client.tankwager_connection.tankwager_connection?.addEventListener("open", () =>
                 {
                     if (this.get_query_variable(window.location.hash.slice(1).split("?")[1], "ranked") == "true")
                     {
-                        this.client.polyfight_elements.play_button.innerText = "Play";
+                        this.client.tankwager_elements.play_button.innerText = "Play";
                         this.team.innerText = "Match found!";
                         this.menu_scoring.style.display = "none";
                         this.menu_1v1.style.display = "block";
@@ -2329,9 +2329,9 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             else
             {
                 let already_selected = false;
-                for (let i = 0; i < this.client.polyfight_connection.servers.length; i++)
+                for (let i = 0; i < this.client.tankwager_connection.servers.length; i++)
                 {
-                    let server = this.client.polyfight_connection.servers[i];
+                    let server = this.client.tankwager_connection.servers[i];
 
                     const entry = document.createElement("div");
                     entry.id = "server-entry";
@@ -2351,7 +2351,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
     
                     entry.addEventListener("click", async () =>
                     {
-                        const selected = this.client.polyfight_connection.servers[i];
+                        const selected = this.client.tankwager_connection.servers[i];
                         let force_id = "";
 
                         if (force_id === "PANIC!") return;
@@ -2362,17 +2362,17 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
     
                         entry.classList.add("selected");
     
-                        this.client.polyfight_connection.reconnect(
+                        this.client.tankwager_connection.reconnect(
                             /** @ts-ignore */
                             SERVER_URLS[selected.region.toLowerCase()] + `/scoring?id=${force_id || selected.id}`
                         );
     
-                        this.client.polyfight_connection.polyfight_connection?.addEventListener("error", async () =>
+                        this.client.tankwager_connection.tankwager_connection?.addEventListener("error", async () =>
                         {
                             /** @ts-ignore */
                             await window.Swal.fire({ icon: "error", title: "Invalid ID", text: "The ID you entered is invalid, the lobby is full, or you are not allowed to join." });
                             window.location.hash = "";
-                            await this.client.polyfight_connection.find_servers();
+                            await this.client.tankwager_connection.find_servers();
                             this.reload_servers();
                             this.client.entity.first_server_spawn = true;
                         });
@@ -2407,7 +2407,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         {
             this.stats_leaderboard_categories.innerHTML = "<span class='stroke' style='font-size: 36px;'>Loading, please wait...</span>";
 
-            await fetch(`${SERVER_URLS[this.client.polyfight_connection.preferred_region].replace("wss", "https").replace("ws", "http")}/get_player_info`,
+            await fetch(`${SERVER_URLS[this.client.tankwager_connection.preferred_region].replace("wss", "https").replace("ws", "http")}/get_player_info`,
             {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -2536,7 +2536,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         this.trophy_leaderboard_modal.style.zIndex = "9";
         this.trophy_leaderboard_modal.style.opacity = "1";
 
-        fetch(`${SERVER_URLS[this.client.polyfight_connection.preferred_region].replace("wss", "https").replace("ws", "http")}/leaderboard`)
+        fetch(`${SERVER_URLS[this.client.tankwager_connection.preferred_region].replace("wss", "https").replace("ws", "http")}/leaderboard`)
             .then(r => r.json())
             .then((data: any) =>
             {
@@ -2624,7 +2624,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         this.settings_config.classList.remove("selected");
         this.settings_theme_content.style.display = "block";
         this.settings_config_content.style.display = "none";
-        this.settings_config.style.display = this.client.polyfight_connection.is_host ? "block" : "none";
+        this.settings_config.style.display = this.client.tankwager_connection.is_host ? "block" : "none";
 
         this.settings_modal.style.zIndex = "9";
         this.settings_modal.style.opacity = "1";
@@ -2634,7 +2634,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
     {
         if (this.clan_button.classList.contains("disabled"))
         {
-            this.client.polyfight_canvas.add_notification({ message: "Clans are not available in this gamemode.", r: 255, g: 0, b: 0 });
+            this.client.tankwager_canvas.add_notification({ message: "Clans are not available in this gamemode.", r: 255, g: 0, b: 0 });
             return;
         }
 
@@ -2764,11 +2764,11 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         {
             window.location.hash = "";
             
-            if (this.client.polyfight_connection.polyfight_connection)
-                this.client.polyfight_connection.polyfight_connection.onclose = null;
+            if (this.client.tankwager_connection.tankwager_connection)
+                this.client.tankwager_connection.tankwager_connection.onclose = null;
 
-            this.client.polyfight_connection.polyfight_connection?.close();
-            this.client.polyfight_canvas.add_notification({ message: "You have been disconnected from the scoring server.", r: 255, g: 0, b: 0 });
+            this.client.tankwager_connection.tankwager_connection?.close();
+            this.client.tankwager_canvas.add_notification({ message: "You have been disconnected from the scoring server.", r: 255, g: 0, b: 0 });
 
             if (!localStorage.has_1v1ed)
             {

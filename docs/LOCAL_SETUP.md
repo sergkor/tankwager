@@ -57,7 +57,7 @@ Run every later block from this folder, the repository root.
 ```sh
 docker run -d --name tankwager-mysql \
   -e MYSQL_ROOT_PASSWORD=localdev \
-  -e MYSQL_DATABASE=polyfight_dev \
+  -e MYSQL_DATABASE=tankwager_dev \
   -p 127.0.0.1:3306:3306 \
   mysql:8.4
 ```
@@ -129,7 +129,7 @@ Next time, you only need `docker start tankwager-mysql` and the two terminal com
 
 ### Automated tests
 
-The server tests need the MySQL container. They use a separate `polyfight_test` database.
+The server tests need the MySQL container. They use a separate `tankwager_test` database.
 
 ```sh
 (cd server && cargo test --locked -- --include-ignored)
@@ -208,6 +208,7 @@ The escrow and payout features described in the README are not in this repositor
 | "Could not fetch Google's keys" in the server log | The server cannot reach `www.googleapis.com`, or `GOOGLE_KEYS_URL` is still set. |
 | Google reports that the origin is not allowed | Add the address to the OAuth client's JavaScript origins. Changes can take a few minutes. |
 | Database errors about the `google_id` column | The local database predates Google login. Run `docker rm -fv tankwager-mysql` and start again from "Create the database". This deletes all local accounts. |
+| `Unknown database 'tankwager_dev'` | The local database was created under the project's old name. Run `docker rm -fv tankwager-mysql` and start again from "Create the database". This deletes all local accounts. |
 | A script gets `ECONNREFUSED ::1:8081` | The server listens on IPv4 only. Use `127.0.0.1`. |
 
 ## Stop and clean up

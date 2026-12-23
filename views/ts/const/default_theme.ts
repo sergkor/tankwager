@@ -63,7 +63,7 @@ export default {
                 "rgb(102, 234, 229)",
                 "rgb(44, 46, 223)"
             ],
-            "name": "Polyfight"
+            "name": "Tankwager"
         },
         {
             "SHOW_PROJECTILE_HEALTH": false,

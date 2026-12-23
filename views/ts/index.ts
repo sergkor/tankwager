@@ -66,7 +66,7 @@ else
 
     if (needs_close)
     {
-        client.polyfight_connection.polyfight_connection?.close();
+        client.tankwager_connection.tankwager_connection?.close();
     }
 
     const _Object = Object.freeze(window.Object);

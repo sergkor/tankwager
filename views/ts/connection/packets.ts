@@ -30,12 +30,12 @@ export default class PacketHandler
     /** Sends the existing message in the stream. */
     private send(stream: SwiftStream, transcode = true): void
     {
-        if (this.manager.polyfight_connection?.readyState == WebSocket.OPEN)
+        if (this.manager.tankwager_connection?.readyState == WebSocket.OPEN)
         {
             if (transcode) stream.transcode(stream.index);
             const buffer = stream.out();
 
-            this.manager.polyfight_connection.send(buffer);
+            this.manager.tankwager_connection.send(buffer);
         }
     };
 
@@ -373,16 +373,16 @@ export default class PacketHandler
         let leader_direction = this.stream.read_float32();
         if (leader_direction == 0xc8)
         {
-            client.polyfight_canvas.leader_direction = null;
+            client.tankwager_canvas.leader_direction = null;
         }
         else
         {
-            client.polyfight_canvas.leader_direction = leader_direction;
+            client.tankwager_canvas.leader_direction = leader_direction;
         };
 
         const scoreboard_len = this.stream.read_uint8();
 
-        const scoreboard = client.polyfight_canvas.scoreboard;
+        const scoreboard = client.tankwager_canvas.scoreboard;
         const new_scoreboard = [];
 
         for (let i = 0; i < scoreboard_len; ++i)
@@ -404,7 +404,7 @@ export default class PacketHandler
             new_scoreboard.push({ name, score, target_score, id, identity: entity_identity });
         };
 
-        client.polyfight_canvas.scoreboard = new_scoreboard;
+        client.tankwager_canvas.scoreboard = new_scoreboard;
 
         const clans_length = this.stream.read_uint8();
         const clans = [];
@@ -430,7 +430,7 @@ export default class PacketHandler
                 let distressed = !!this.stream.read_uint8();
                 let leaving: boolean | null = !!this.stream.read_uint8();
 
-                let previous = client.polyfight_canvas.clans.find(e => e.id == id)?.members.find(e => e.id == member_id);
+                let previous = client.tankwager_canvas.clans.find(e => e.id == id)?.members.find(e => e.id == member_id);
                 if (previous != undefined)
                 {
                     position.x = lerp(previous.position.x, 0.4, position.x);
@@ -454,10 +454,10 @@ export default class PacketHandler
                 pending_members.push({ id: member_id, name: member_name });
             };
 
-            clans.push({ id, name, owner, members, pending_members, trying_to_join: client.polyfight_canvas.clans[i]?.trying_to_join || false });
+            clans.push({ id, name, owner, members, pending_members, trying_to_join: client.tankwager_canvas.clans[i]?.trying_to_join || false });
         }
         
-        client.polyfight_canvas.clans = clans;
+        client.tankwager_canvas.clans = clans;
     };
 
     /**
@@ -470,8 +470,8 @@ export default class PacketHandler
         const available_stat_points = this.stream.read_uint8();
         const stats_len = this.stream.read_uint8();
 
-        client.polyfight_canvas.stats.available_stat_points = available_stat_points;
-        for (const button of client.polyfight_canvas.stats_buttons)
+        client.tankwager_canvas.stats.available_stat_points = available_stat_points;
+        for (const button of client.tankwager_canvas.stats_buttons)
         {
             if (!button) continue;
             button.disabled = !(available_stat_points > 0);
@@ -483,7 +483,7 @@ export default class PacketHandler
             const current_stat_investment = this.stream.read_uint8();
             const max_stat_investment = this.stream.read_uint8();
 
-            client.polyfight_canvas.stats.stats_value[i] = current_stat_investment;
+            client.tankwager_canvas.stats.stats_value[i] = current_stat_investment;
         }
     }
 
@@ -496,12 +496,12 @@ export default class PacketHandler
         const client = this.manager.client;
         const num_upgrades = this.stream.read_uint8();
 
-        client.polyfight_canvas.upgrade_tanks.current_upgrades = [];
+        client.tankwager_canvas.upgrade_tanks.current_upgrades = [];
 
         for (let i = 0; i < num_upgrades; ++i)
         {
             const upgrade = this.stream.read_uint8();
-            client.polyfight_canvas.upgrade_tanks.current_upgrades[i] = upgrade;
+            client.tankwager_canvas.upgrade_tanks.current_upgrades[i] = upgrade;
         }
     }
 
@@ -516,7 +516,7 @@ export default class PacketHandler
         const g = this.stream.read_uint8();
         const b = this.stream.read_uint8();
 
-        this.manager.client.polyfight_canvas.add_notification({ message, r, g, b });
+        this.manager.client.tankwager_canvas.add_notification({ message, r, g, b });
         // this.manager.client.canvas.notification(message, r, g, b);
     };
 
@@ -526,7 +526,7 @@ export default class PacketHandler
         const total_player_count = this.stream.read_uint32();
         const mspt = this.stream.read_float32();
 
-        this.manager.client.polyfight_canvas.player_count = { server: server_player_count, global: total_player_count };
+        this.manager.client.tankwager_canvas.player_count = { server: server_player_count, global: total_player_count };
         this.manager.target_mspt = mspt;
     };
 

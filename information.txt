@@ -18,7 +18,7 @@ Controls
 - Press Settings to change your theme.
 
 About
-- Polyfight.io is a 2D MMO game similar to other tank shooter games.
+- Tankwager.win is a 2D MMO game similar to other tank shooter games.
 - By killing tanks/shapes, you gain EXP. Enough EXP advances you up a level.
 - You can upgrade your stats in certain level intervals.
 - At level 15, 30, and 45, you may upgrade your tank.

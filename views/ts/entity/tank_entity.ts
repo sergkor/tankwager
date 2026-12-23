@@ -123,27 +123,27 @@ export default class TankEntity extends BaseEntity
 
         if (this.show_name && !this.dying_phase)
         {
-            const context = this.client.polyfight_canvas.context;
+            const context = this.client.tankwager_canvas.context;
 
             const clan_name = this.clan_info?.name;
 
             context.save();
             context.translate(this.position.x + this.velocity.x, this.position.y + this.velocity.y);
 
-            if (this.client.polyfight_elements.get_query_variable(window.location.hash.slice(1).split("?")[1], "ranked") == "true")
+            if (this.client.tankwager_elements.get_query_variable(window.location.hash.slice(1).split("?")[1], "ranked") == "true")
             {
-                this.client.polyfight_canvas.write_text(this.ready ? "✓ READY ✓" : "✗ NOT READY ✗", 0, -this.radius - 70, this.radius / 1.5, this.ready ? "#22FF00" : "#E60B25", 3, Colour.BLACK.css);
+                this.client.tankwager_canvas.write_text(this.ready ? "✓ READY ✓" : "✗ NOT READY ✗", 0, -this.radius - 70, this.radius / 1.5, this.ready ? "#22FF00" : "#E60B25", 3, Colour.BLACK.css);
             }
             else if (clan_name)
             {
-                this.client.polyfight_canvas.write_text(`[${clan_name}]`, 0, -this.radius - 70, this.radius / 1.5, THEME_CONFIG.CLAN_FILL.css, 3, Colour.BLACK.css);
+                this.client.tankwager_canvas.write_text(`[${clan_name}]`, 0, -this.radius - 70, this.radius / 1.5, THEME_CONFIG.CLAN_FILL.css, 3, Colour.BLACK.css);
             }
 
             // todo: separate id and text to have dff colours
-            this.client.polyfight_canvas.write_text((this.client.polyfight_connection.is_host || this.client.entity.status == PlayerStatus.Developer ? `[${this.id}] `: "") + this.name, 0, -this.radius - 40, this.radius / 1.3, THEME_CONFIG.NAME_FILL.css, 3, Colour.BLACK.css);
+            this.client.tankwager_canvas.write_text((this.client.tankwager_connection.is_host || this.client.entity.status == PlayerStatus.Developer ? `[${this.id}] `: "") + this.name, 0, -this.radius - 40, this.radius / 1.3, THEME_CONFIG.NAME_FILL.css, 3, Colour.BLACK.css);
 
             if (this.lerp_score(dt) != 0)
-                this.client.polyfight_canvas.write_text(score_format(this.score), 0, -this.radius - 10, this.radius / 1.7, THEME_CONFIG.NAME_FILL.css, 3, Colour.BLACK.css);
+                this.client.tankwager_canvas.write_text(score_format(this.score), 0, -this.radius - 10, this.radius / 1.7, THEME_CONFIG.NAME_FILL.css, 3, Colour.BLACK.css);
             
             context.restore();
         };
@@ -152,7 +152,7 @@ export default class TankEntity extends BaseEntity
     public get clan_info()
     {
         if (this.clan == -1) return undefined;
-        else return this.client.polyfight_canvas.clans[this.clan];
+        else return this.client.tankwager_canvas.clans[this.clan];
     }
 
     /** Renders the tank on the canvas. */
@@ -161,14 +161,14 @@ export default class TankEntity extends BaseEntity
         for (let i = 0; i < (this.client.entity.identity.upgrade_notif || []).length; ++i)
         {
             let message = this.client.entity.identity.upgrade_notif![i];
-            this.client.polyfight_canvas.add_notification({ message, r: 0, g: 0, b: 0 });
+            this.client.tankwager_canvas.add_notification({ message, r: 0, g: 0, b: 0 });
             this.identity.upgrade_notif?.splice(i, 1);
         }
 
         if (this.dying_phase == DyingPhase.Dying) this.destroy(context, dt);
         else if (this.dying_phase == DyingPhase.Dead && this.id == this.client.entity.id)
         {
-            this.client.polyfight_canvas.phase = RenderPhase.Dead;
+            this.client.tankwager_canvas.phase = RenderPhase.Dead;
             return;
         };
 
@@ -192,41 +192,41 @@ export default class TankEntity extends BaseEntity
 
         if (this.messages.length > 0)
         {
-            // const offset = this.clan_info?.name || this.client.polyfight_elements.get_query_variable(window.location.hash.split("?")[1], "ranked") == "true" ? 40 : 0;
+            // const offset = this.clan_info?.name || this.client.tankwager_elements.get_query_variable(window.location.hash.split("?")[1], "ranked") == "true" ? 40 : 0;
 
-            // this.client.polyfight_canvas.context.save();
+            // this.client.tankwager_canvas.context.save();
 
             // const font = window.getComputedStyle(document.body).getPropertyValue("--font");
-            // this.client.polyfight_canvas.context.font = `24px ${font}`;
-            // const rect_width = this.client.polyfight_canvas.context.measureText(this.message).width + 20;
+            // this.client.tankwager_canvas.context.font = `24px ${font}`;
+            // const rect_width = this.client.tankwager_canvas.context.measureText(this.message).width + 20;
 
-            // this.client.polyfight_canvas.context.fillStyle = "rgba(0, 0, 0, 0.4)";
-            // this.client.polyfight_canvas.context.beginPath();
-            // this.client.polyfight_canvas.context.roundRect(-rect_width / 2, -this.radius - 92 - offset, rect_width, 30, 5);
-            // this.client.polyfight_canvas.context.fill();
+            // this.client.tankwager_canvas.context.fillStyle = "rgba(0, 0, 0, 0.4)";
+            // this.client.tankwager_canvas.context.beginPath();
+            // this.client.tankwager_canvas.context.roundRect(-rect_width / 2, -this.radius - 92 - offset, rect_width, 30, 5);
+            // this.client.tankwager_canvas.context.fill();
 
-            // this.client.polyfight_canvas.write_text(this.message, 0, -this.radius - 70 - offset, 24, THEME_CONFIG.NAME_FILL.css, 3, Colour.BLACK.css);
+            // this.client.tankwager_canvas.write_text(this.message, 0, -this.radius - 70 - offset, 24, THEME_CONFIG.NAME_FILL.css, 3, Colour.BLACK.css);
 
-            // if ((this.ticks % 20) < 10 && this.client.polyfight_canvas.chat_information.typing && this.client.entity.id == this.id)
+            // if ((this.ticks % 20) < 10 && this.client.tankwager_canvas.chat_information.typing && this.client.entity.id == this.id)
             // {
-            //     this.client.polyfight_canvas.context.strokeStyle = "white";
-            //     this.client.polyfight_canvas.context.lineWidth = 2;
-            //     this.client.polyfight_canvas.context.beginPath();
-            //     this.client.polyfight_canvas.context.moveTo(this.client.polyfight_canvas.context.measureText(this.message).width / 2 + 5, -this.radius - 90 - offset);
-            //     this.client.polyfight_canvas.context.lineTo(this.client.polyfight_canvas.context.measureText(this.message).width / 2 + 5, -this.radius - 65 - offset);
-            //     this.client.polyfight_canvas.context.stroke();
+            //     this.client.tankwager_canvas.context.strokeStyle = "white";
+            //     this.client.tankwager_canvas.context.lineWidth = 2;
+            //     this.client.tankwager_canvas.context.beginPath();
+            //     this.client.tankwager_canvas.context.moveTo(this.client.tankwager_canvas.context.measureText(this.message).width / 2 + 5, -this.radius - 90 - offset);
+            //     this.client.tankwager_canvas.context.lineTo(this.client.tankwager_canvas.context.measureText(this.message).width / 2 + 5, -this.radius - 65 - offset);
+            //     this.client.tankwager_canvas.context.stroke();
 
             // }
 
-            // this.client.polyfight_canvas.context.restore();
+            // this.client.tankwager_canvas.context.restore();
 
             /// ^^ this was for one message, but we need to render multiple messages
             for (let i = 0; i < this.messages.length; ++i) {
                 let {content, position, target_position, opacity, target_opacity} = this.messages[i];
 
                 const font = window.getComputedStyle(document.body).getPropertyValue("--font");
-                this.client.polyfight_canvas.context.font = `24px ${font}`;
-                const rect_width = this.client.polyfight_canvas.context.measureText(content).width + 20;
+                this.client.tankwager_canvas.context.font = `24px ${font}`;
+                const rect_width = this.client.tankwager_canvas.context.measureText(content).width + 20;
 
                 const offset = (this.clan_info?.name ? 60 : 0) - i * 45 + 40;
 
@@ -234,47 +234,47 @@ export default class TankEntity extends BaseEntity
                 position.x = lerp(position.x, 0.1 * dt, target_position.x);
                 position.y = lerp(position.y, 0.1 * dt, target_position.y);
 
-                this.client.polyfight_canvas.context.save();
+                this.client.tankwager_canvas.context.save();
 
-                opacity = this.client.polyfight_canvas.context.globalAlpha = lerp(opacity, 0.1 * dt, target_opacity);
+                opacity = this.client.tankwager_canvas.context.globalAlpha = lerp(opacity, 0.1 * dt, target_opacity);
 
-                this.client.polyfight_canvas.context.fillStyle = "rgba(0, 0, 0, 0.4)";
-                this.client.polyfight_canvas.context.beginPath();
-                this.client.polyfight_canvas.context.roundRect(position.x - rect_width / 2, position.y - 22, rect_width, 30, 5);
-                this.client.polyfight_canvas.context.fill();
+                this.client.tankwager_canvas.context.fillStyle = "rgba(0, 0, 0, 0.4)";
+                this.client.tankwager_canvas.context.beginPath();
+                this.client.tankwager_canvas.context.roundRect(position.x - rect_width / 2, position.y - 22, rect_width, 30, 5);
+                this.client.tankwager_canvas.context.fill();
 
-                this.client.polyfight_canvas.write_text(content, position.x, position.y, 24, THEME_CONFIG.NAME_FILL.css, 3, Colour.BLACK.css);
+                this.client.tankwager_canvas.write_text(content, position.x, position.y, 24, THEME_CONFIG.NAME_FILL.css, 3, Colour.BLACK.css);
                 
-                this.client.polyfight_canvas.context.restore();
+                this.client.tankwager_canvas.context.restore();
 
                 this.messages[i] = {content, position, target_position, opacity, target_opacity};
             }
         }
-        else if (this.client.entity.id == this.id && this.client.polyfight_canvas.chat_information.force_open)
+        else if (this.client.entity.id == this.id && this.client.tankwager_canvas.chat_information.force_open)
         {
-            const inverse_transform = this.client.polyfight_canvas.canvas_transform.invertSelf();
+            const inverse_transform = this.client.tankwager_canvas.canvas_transform.invertSelf();
             const tank_position = inverse_transform.transformPoint(DOMPoint.fromPoint(this.position.clone.add(this.velocity)));
             
-            this.client.polyfight_elements.chat_input.style.display = "block";
-            // this.client.polyfight_elements.chat_input.style.width = "200px";
+            this.client.tankwager_elements.chat_input.style.display = "block";
+            // this.client.tankwager_elements.chat_input.style.width = "200px";
 
             // const offset = this.clan_info?.name ? 40 : 0;
 
-            // this.client.polyfight_canvas.context.save();
+            // this.client.tankwager_canvas.context.save();
 
             // const font = window.getComputedStyle(document.body).getPropertyValue("--font");
-            // this.client.polyfight_canvas.context.font = `24px ${font}`;
-            // const rect_width = this.client.polyfight_canvas.context.measureText("[Enter] to send, [Esc] to escape.").width + 20;
+            // this.client.tankwager_canvas.context.font = `24px ${font}`;
+            // const rect_width = this.client.tankwager_canvas.context.measureText("[Enter] to send, [Esc] to escape.").width + 20;
 
-            // this.client.polyfight_canvas.context.fillStyle = "rgba(0, 0, 0, 0.4)";
-            // this.client.polyfight_canvas.context.beginPath();
-            // this.client.polyfight_canvas.context.roundRect(-rect_width / 2, -this.radius - 92 - offset, rect_width, 30, 5);
-            // this.client.polyfight_canvas.context.fill();
+            // this.client.tankwager_canvas.context.fillStyle = "rgba(0, 0, 0, 0.4)";
+            // this.client.tankwager_canvas.context.beginPath();
+            // this.client.tankwager_canvas.context.roundRect(-rect_width / 2, -this.radius - 92 - offset, rect_width, 30, 5);
+            // this.client.tankwager_canvas.context.fill();
 
-            // this.client.polyfight_canvas.context.save();
-            // this.client.polyfight_canvas.context.globalAlpha = 0.6;
-            // this.client.polyfight_canvas.write_text("[Enter] to send, [Esc] to escape.", 0, -this.radius - 70 - offset, 24, THEME_CONFIG.NAME_FILL.css, 3, Colour.BLACK.css);
-            // this.client.polyfight_canvas.context.restore();
+            // this.client.tankwager_canvas.context.save();
+            // this.client.tankwager_canvas.context.globalAlpha = 0.6;
+            // this.client.tankwager_canvas.write_text("[Enter] to send, [Esc] to escape.", 0, -this.radius - 70 - offset, 24, THEME_CONFIG.NAME_FILL.css, 3, Colour.BLACK.css);
+            // this.client.tankwager_canvas.context.restore();
 
             // // this.client.canvas.context.font = "24px Overpass";
             // // const rect_width = this.client.canvas.context.measureText(this.message).width + 20;
@@ -290,13 +290,13 @@ export default class TankEntity extends BaseEntity
             // // this.client.canvas.context.restore();
 
 
-            // this.client.polyfight_canvas.context.restore();
+            // this.client.tankwager_canvas.context.restore();
         };
 
         if (this.typing) {
-            this.client.polyfight_canvas.context.save();
-            this.client.polyfight_canvas.write_text("Typing...", 0, -this.radius + 120, 16, "#FF794D", 3, Colour.BLACK.css);
-            this.client.polyfight_canvas.context.restore();
+            this.client.tankwager_canvas.context.save();
+            this.client.tankwager_canvas.write_text("Typing...", 0, -this.radius + 120, 16, "#FF794D", 3, Colour.BLACK.css);
+            this.client.tankwager_canvas.context.restore();
         }
 
         const opacity = this.lerp_entity_opacity(dt);
