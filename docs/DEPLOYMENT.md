@@ -31,18 +31,58 @@ Every push to `gh-pages` that changes the client runs `.github/workflows/pages.y
 
 ## Game server
 
-1. Set `PRODUCTION` to `true` in `server/src/utils/config.rs`. It selects the `tankwager_prod` database and restricts login cookies to HTTPS.
-2. Set up the database, as described in [the next section](#mysql-database).
-3. Set these in `server/tokens.txt`, along with `MYSQL_IP`, `MYSQL_USER`, `MYSQL_PASSWORD` and `PROXY_API_KEY`:
+Do these in order on the VPS:
+
+1. Build the server and create its settings file, as described in [Build the server](#build-the-server).
+2. Set up the database, as described in [MySQL database](#mysql-database).
+3. Start the server, as described in [Run it with systemd](#run-it-with-systemd).
+4. Set up the nginx proxy, as described in [nginx proxy](#nginx-proxy).
+5. For Google login, create a client ID as described in [Google login](#google-login).
+6. Open port 443 and block 8081 in the firewall, because the server listens on all interfaces.
+
+## Build the server
+
+These commands are for Debian or Ubuntu. Run them as your own user, not as `root`. The build takes a few minutes and needs about 3 GB of free disk space and 2 GB of free memory.
+
+1. Install the build tools and Rust, then open a new terminal:
+
+   ```sh
+   sudo apt update && sudo apt install -y git curl build-essential pkg-config libssl-dev
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+   ```
+
+2. Create an account for the server that nobody can log in to, and download the code:
+
+   ```sh
+   sudo useradd --system --home-dir /opt/tankwager --shell /usr/sbin/nologin tankwager
+   sudo install -d -m 755 -o "$USER" /opt/tankwager
+   git clone -b gh-pages https://github.com/sergkor/tankwager.git /opt/tankwager
+   ```
+
+3. Create the settings file. Only you can change it, and only you and the server can read it:
+
+   ```sh
+   cd /opt/tankwager/server
+   sudo install -m 640 -o "$USER" -g tankwager /dev/null tokens.txt
+   nano tokens.txt
+   ```
 
    ```
+   MYSQL_IP= 127.0.0.1:3306
+   MYSQL_USER= tankwager
+   MYSQL_PASSWORD= <from the MySQL section>
    ALLOWED_ORIGINS= https://tankwager.win
+   PROXY_API_KEY= placeholder
    GOOGLE_CLIENT_ID= <your client ID, or empty to hide Google login>
    ```
 
-4. For Google login, create a client ID as described in [Google login](#google-login).
-5. Set up the nginx proxy, as described in [nginx proxy](#nginx-proxy).
-6. Open port 443 and block 8081 in the firewall, because the server listens on all interfaces.
+4. Turn on production mode and build. Production mode uses the `tankwager_prod` database and restricts login cookies to HTTPS:
+
+   ```sh
+   cd /opt/tankwager/server
+   sed -i 's/PRODUCTION: bool = false/PRODUCTION: bool = true/' src/utils/config.rs
+   grep 'PRODUCTION: bool = true' src/utils/config.rs && cargo build --release --locked
+   ```
 
 ## MySQL database
 
@@ -88,7 +128,7 @@ These commands are for Debian or Ubuntu. MySQL needs about 1 GB of free memory.
 
    Keep `127.0.0.1:` in the port. Without it, Docker opens MySQL to the internet, even if the firewall blocks the port.
 
-4. Print the user and password lines and copy them into `server/tokens.txt`, next to the address:
+4. Print the user and password lines and copy them into `/opt/tankwager/server/tokens.txt`, next to the address:
 
    ```sh
    sudo sed -nE 's/^(MYSQL_USER|MYSQL_PASSWORD)=/\1= /p' /etc/tankwager/mysql.env
@@ -100,9 +140,7 @@ These commands are for Debian or Ubuntu. MySQL needs about 1 GB of free memory.
    MYSQL_PASSWORD= <the password>
    ```
 
-   Then run `chmod 600 server/tokens.txt`.
-
-5. Wait about a minute, then start the game server. It creates its own tables, so there is nothing to import. Check them:
+5. The game server creates its own tables, so there is nothing to import. After [starting it](#run-it-with-systemd), check them:
 
    ```sh
    sudo docker exec tankwager-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot -e "SHOW TABLES" tankwager_prod'
@@ -123,7 +161,7 @@ EOF
 printf 'MYSQL_USER= tankwager\nMYSQL_PASSWORD= %s\n' "$PASSWORD"
 ```
 
-Replace the old `MYSQL_PASSWORD` line, then rebuild and restart the game server.
+Replace the old `MYSQL_PASSWORD` line, then restart the game server.
 
 ### Backups
 
@@ -152,7 +190,7 @@ sudo /etc/cron.daily/tankwager-backup && sudo ls -lh /var/backups/tankwager
 
 Copy the backups to another machine regularly, because these are lost if the VPS is.
 
-To restore one, stop the game server first. This replaces the current accounts, names and ELO with those in the backup:
+To restore one, stop the game server first with `sudo systemctl stop tankwager`, and start it again afterwards. This replaces the current accounts, names and ELO with those in the backup:
 
 ```sh
 sudo gunzip -c /var/backups/tankwager/<date>.sql.gz \
@@ -165,6 +203,86 @@ sudo gunzip -c /var/backups/tankwager/<date>.sql.gz \
 | `Access denied for user 'tankwager'` | The user does not exist, or the password in `server/tokens.txt` differs from the one MySQL was first started with. |
 | `Set MYSQL_USER in tokens.txt to a MySQL user other than root.` | Add `MYSQL_USER= tankwager` to `server/tokens.txt`. |
 | `Unknown database 'tankwager_dev'` | The server was built with `PRODUCTION` set to `false`. |
+
+## Run it with systemd
+
+systemd starts the game server when the VPS boots and restarts it if it stops.
+
+1. Create `/etc/systemd/system/tankwager.service`:
+
+   ```ini
+   [Unit]
+   Description=Tankwager game server
+   Wants=network-online.target
+   After=network-online.target docker.service
+   # Keeps retrying while MySQL is still starting.
+   StartLimitIntervalSec=0
+
+   [Service]
+   User=tankwager
+   Group=tankwager
+   # The server reads tokens.txt and script.json from this folder.
+   WorkingDirectory=/opt/tankwager/server
+   ExecStart=/opt/tankwager/server/target/release/tankwager
+   Restart=always
+   RestartSec=5
+   LimitNOFILE=65536
+
+   # The server only reads files, so it gets no write access.
+   NoNewPrivileges=yes
+   ProtectSystem=strict
+   ProtectHome=yes
+   PrivateTmp=yes
+   PrivateDevices=yes
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+2. Start it, now and on every boot:
+
+   ```sh
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now tankwager
+   ```
+
+3. Check it:
+
+   ```sh
+   systemctl status tankwager --no-pager
+   curl http://127.0.0.1:8081/servers
+   ```
+
+   Expected: `active (running)`, and a list with one `FFA` server.
+
+| To | Run |
+|---|---|
+| Follow the log | `sudo journalctl -u tankwager -f` |
+| Restart, for example after changing `tokens.txt` | `sudo systemctl restart tankwager` |
+| Stop until the next boot | `sudo systemctl stop tankwager` |
+
+Restarting disconnects everyone and ends running matches and sandboxes. Accounts, names and saved ELO are kept.
+
+### Updating the server
+
+```sh
+cd /opt/tankwager
+git checkout -- server/src/utils/config.rs
+git pull --ff-only
+cd server
+sed -i 's/PRODUCTION: bool = false/PRODUCTION: bool = true/' src/utils/config.rs
+grep 'PRODUCTION: bool = true' src/utils/config.rs && cargo build --release --locked \
+  && sudo systemctl restart tankwager
+```
+
+The old version keeps running during the build, and nothing restarts if the build fails.
+
+| Symptom | Fix |
+|---|---|
+| `status` shows `activating (auto-restart)` | The server stops right after starting. The reason is in `sudo journalctl -u tankwager -n 50`. |
+| `Unable to read tokens.txt.` | The file is missing, or the server may not read it. Run `sudo chown "$USER":tankwager tokens.txt && chmod 640 tokens.txt` in `/opt/tankwager/server`. |
+| `status=203/EXEC` | The build did not finish, or the path in `ExecStart` is wrong. |
+| `Address already in use` | Something else uses port 8081. Find it with `sudo ss -ltnp 'sport = :8081'`. |
 
 ## Google login
 
