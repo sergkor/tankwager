@@ -6,8 +6,8 @@ const IS_LOCAL: boolean = ["localhost", "127.0.0.1"].includes(window.location.ho
 /** The port must match `PORT` in server/src/utils/config.rs. */
 export const SERVER_URLS: { [key: string]: any } = IS_LOCAL ?
 {
-    nyc: "ws://localhost:8081",
-    fra: "ws://localhost:8081",
+    nyc: `ws://${window.location.hostname}:8081`,
+    fra: `ws://${window.location.hostname}:8081`,
 } :
 {
     nyc: `wss://${window.location.href.split("//")[1].split("#")[0]}nyc`,

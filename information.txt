@@ -14,7 +14,7 @@ Controls
 - Press \\ to switch tanks (in permisive lobbies).
 - Press ; to enable godmode (in permissive lobbies).
 - You may upgrade your stats by pressing digits.
-- Press the Social button to join/create clans (if you are logged in via Google).
+- Press the Social button to join/create clans (no login needed).
 - Press Settings to change your theme.
 
 About

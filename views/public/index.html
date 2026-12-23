@@ -10,39 +10,6 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/js/all.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/js-sha512/0.9.0/sha512.min.js"></script>
 
-    <script type="module">
-        // Import the functions you need from the SDKs you need
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app.js";
-        import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-auth.js";
-        // TODO: Add SDKs for Firebase products that you want to use
-        // https://firebase.google.com/docs/web/setup#available-libraries
-
-        // Your web app's Firebase configuration
-        // For Firebase JS SDK v7.20.0 and later, measurementId is optional
-        const firebaseConfig = {
-            apiKey: "AIzaSyBbR5yN4hLypajOsueT-vVrsgzZ1deDECg",
-            authDomain: "polyfight-2194d.firebaseapp.com",
-            projectId: "polyfight-2194d",
-            storageBucket: "polyfight-2194d.appspot.com",
-            messagingSenderId: "886791940438",
-            appId: "1:886791940438:web:ab0300c72d0962c3cfcef7",
-            measurementId: "G-GT6XWXDQ8X"
-        };
-
-        // Initialize Firebase
-        const app = initializeApp(firebaseConfig);
-        const auth = getAuth(app);
-        const provider = new GoogleAuthProvider();
-
-        window.app = app;
-        window.auth = auth;
-        window.provider = provider;
-        window.GoogleAuthProvider = GoogleAuthProvider;
-        window.onAuthStateChanged = onAuthStateChanged;
-        window.signInWithPopup = signInWithPopup;
-        window.signOut = signOut;
-    </script>
-
     <meta name="title" content="Polyfight.io">
     <meta name="description" content="Polyfight.io: 2D MMO tank shooter. Gain EXP by killing tanks, level up, upgrade stats, and compete in the FFA or 1v1 modes to climb the rankings!">
     <meta name="keywords" content="polyfight.io, 2D MMO, shooting game, IO game, multiplayer, battle arena, online, PvP, tank, upgrades, strategy, bullet hell, shooter, team play, browser game, top-down, action-packed, competitive, power-ups, survival, skirmish, polygonal graphics, free-to-play, browser-based, real-time, arcade-style, intense battles, customizable tanks, multiplayer shooter, leaderboard, cooperative play, multiplayer shooter, tank battles, free online game, team strategy, top-down shooter, browser battle, mmo combat, skill-based gameplay, customizable tanks, competitive arena, action-packed battles, upgradable weapons, real-time strategy, bullet dodging, cooperative multiplayer, player versus player, arcade shooter, browser mmo, team deathmatch, battle royale, online gaming community, massive multiplayer online, intense action, fast-paced combat, power-ups galore, endless fun, io gaming, survival challenges">
@@ -74,15 +41,6 @@
     <title>Polyfight.io</title>
 </head>
 <body>
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-GT6XWXDQ8X"></script>
-    <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-
-    gtag('config', 'G-GT6XWXDQ8X');
-    </script>
-
     <canvas id="canvas"></canvas>
 
     <div id="joystick-zone" style="display: block; top: 0; left: 0; width: 100%; height: 100%; position: absolute;"></div>
@@ -235,8 +193,8 @@
                         <button class="play-with stroke" id="enter" style="background-color: #D36827; border: 3px solid rgba(0, 0, 0, 0.3);" onmouseover="this.style.boxShadow = '0px 0px 10px #D3682790'" onmouseout="this.style.boxShadow = ''">
                             Play as guest
                         </button>
-                        <button class="play-with stroke" id="google-signin" style="background-color: #A01748; border: 3px solid rgba(0, 0, 0, 0.3);" onmouseover="this.style.boxShadow = '0px 0px 10px #A0174890'" onmouseout="this.style.boxShadow = ''">
-                            Sign in with Google
+                        <button class="play-with stroke" id="wallet-button" style="background-color: #A01748; border: 3px solid rgba(0, 0, 0, 0.3);" onmouseover="this.style.boxShadow = '0px 0px 10px #A0174890'" onmouseout="this.style.boxShadow = ''">
+                            Connect wallet
                         </button>
                     </div>
                 </div>

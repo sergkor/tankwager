@@ -6,12 +6,11 @@ import { ConfigOptionTypes, DyingPhase, EntityIdentityIds, Inputs, InputMap, Ren
 import Vector from "../utils/vector";
 
 import theme from "../const/default_theme";
-import firebase from "../auth/firebase";
+import wallet, { User } from "../auth/wallet";
 import Colour from "../utils/color";
 import { TANK_DEFS } from "../const/tankdefs";
 import SwiftStream from "../connection/stream";
 import { constrain, normalise_angle, sleep } from "../utils/functions";
-const { app, auth, provider, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } = firebase;
 
 /** A representation of the HTML elements created. */
 export default class Elements
@@ -34,8 +33,8 @@ export default class Elements
 
     /** The play button element. */
     public readonly play_button: HTMLButtonElement = document.getElementById("enter")! as HTMLButtonElement;
-    /** The sign in with Google button. */
-    public readonly google_signin: HTMLButtonElement = document.getElementById("google-signin")! as HTMLButtonElement;
+    /** The wallet login and logout button. */
+    public readonly wallet_button: HTMLButtonElement = document.getElementById("wallet-button")! as HTMLButtonElement;
     
     /** The clan button element. */
     public readonly clan_button: HTMLButtonElement = document.getElementById("clans")! as HTMLButtonElement;
@@ -400,7 +399,7 @@ export default class Elements
                 this.disconnect_server.click();
             }
             
-            this.play_button.innerText = `Play as ${auth.currentUser.displayName || "guest"}`;
+            this.play_button.innerText = `Play as ${wallet.current_user()?.name || "guest"}`;
 
             this.scoring.classList.add("selected");
             this.ranked.classList.remove("selected");
@@ -454,6 +453,7 @@ export default class Elements
 
             const server_info = await (await fetch(url,
             {
+                method: "POST",
                 credentials: "include",
             })).text();
 
@@ -1409,83 +1409,37 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             };
         });
 
-        this.google_signin.addEventListener("click", () =>
+        this.wallet_button.addEventListener("click", async () =>
         {
-            if (this.google_signin.innerText == "Sign out")
+            this.wallet_button.disabled = true;
+            try
             {
-                signOut(auth)
-                    .then(() => (this.google_signin.innerText = "Sign in with Google"))
-                    .catch((error: any) => alert("Uh oh! Something went wrong. " + error.message + ` [${error.code}]`));
+                if (wallet.current_user()) await wallet.logout();
+                else await wallet.connect();
             }
-            else
+            catch (error: any)
             {
-                signInWithPopup(auth, provider)
-                    .catch((error: any) => alert("Uh oh! Something went wrong. " + error.message + ` [${error.code}]`));
+                /** @ts-ignore */
+                window.Swal.fire({ icon: "error", title: "Error", text: error.message });
             }
+            this.wallet_button.disabled = false;
         });
 
-        let initial = false;
-        onAuthStateChanged(auth, async (user: any) =>
+        wallet.on_change((user: User | null) =>
         {
-            if (!initial)
-            {
-                this.reload_servers();
-                initial = true;
-            }
+            // Reconnects, so the game connection uses the new identity.
+            this.reload_servers();
 
-            if (user)
-            {
-                document.cookie = `token=${await user.getIdToken()}; expires=Fri, 31 Dec 9999 23:59:59 GMT; path=/;`;
+            this.clan_button.classList.remove("disabled");
+            this.new_server.classList.toggle("disabled", !user);
+            this.new_server.onclick = user ? null : this.new_server_on_click.bind(this);
+            this.ranked.onclick = this.ranked_onclick.bind(this, !user);
+            this.wallet_button.innerText = user ? "Log out" : "Connect wallet";
+            this.play_button.innerText = `Play as ${user?.name || "guest"}`;
 
-                this.new_server.classList.remove("disabled");
-                // delete this.new_server.dataset.tooltip;
-                this.new_server.onclick = null;
-                this.ranked.onclick = this.ranked_onclick.bind(this, false);
-
-                this.clan_button.classList.remove("disabled");
-                this.google_signin.innerText = "Sign out";
-                this.play_button.innerText = "Play as " + user.displayName;
-
-
-                fetch(`${SERVER_URLS[this.client.polyfight_connection.preferred_region].replace("wss", "https").replace("ws", "http")}/is_registered`,
-                {
-                    method: "GET",
-                    credentials: "include"
-                })
-                    .then(async r =>
-                    {
-                        if (r.status == 400)
-                        {
-                            const message = await r.text();
-
-                            /** @ts-ignore */
-                            await window.Swal.fire({
-                                icon: "error",
-                                title: "Error",
-                                text: message
-                            });
-                        }
-                        else if (r.status == 404)
-                        {
-                            await this.choose_name();
-                        }
-                    })
-            }
-            else
-            {
-                document.cookie = "";
-
-                this.new_server.classList.add("disabled");
-                // this.new_server.dataset.tooltip = "Log into Google to create a new server.";
-                this.new_server.onclick = this.new_server_on_click.bind(this);
-                this.ranked.onclick = this.ranked_onclick.bind(this, true);
-
-                this.clan_button.classList.remove("disabled");
-                // this.clan_button.classList.add("disabled");
-                this.google_signin.innerText = "Sign in with Google";
-                this.play_button.innerText = "Play as guest";
-            };
+            if (user && !user.name) this.choose_name();
         });
+        wallet.refresh();
 
         this.client.polyfight_canvas.minimap_canvas.addEventListener("click", () =>
         {
@@ -2262,6 +2216,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                 if (!value) return "You must enter a name.";
             }
         });
+        if (!name.value) return;
 
         fetch(`${SERVER_URLS[this.client.polyfight_connection.preferred_region].replace("wss", "https").replace("ws", "http")}/register`,
         {
@@ -2293,6 +2248,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                         title: "Success",
                         text: "You have successfully registered."
                     });
+                    await wallet.refresh();
                 }
             });
     }
@@ -2451,7 +2407,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         this.stats_leaderboard_modal.style.opacity = "1";
         
         /** @ts-ignore */
-        const fetch_data = window.fetch_data = async (identifier = auth.currentUser.uid) =>
+        const fetch_data = window.fetch_data = async (identifier = wallet.current_user()?.uid ?? "") =>
         {
             this.stats_leaderboard_categories.innerHTML = "<span class='stroke' style='font-size: 36px;'>Loading, please wait...</span>";
 
@@ -2459,7 +2415,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ identifier, category: identifier == auth.currentUser.uid ? "uid" : "name" })
+                body: JSON.stringify({ identifier, category: identifier == wallet.current_user()?.uid ? "uid" : "name" })
             })
                 .then(r =>
                 {
@@ -2680,13 +2636,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
 
     private clan_button_on_click(): void
     {
-        /*const user = auth.currentUser;
-        if (user == null)
-        {
-            this.client.polyfight_canvas.add_notification({ message: "You must be signed in via Google to join a clan.", r: 255, g: 0, b: 0 });
-            return;
-        }
-        else */if (this.clan_button.classList.contains("disabled"))
+        if (this.clan_button.classList.contains("disabled"))
         {
             this.client.polyfight_canvas.add_notification({ message: "Clans are not available in this gamemode.", r: 255, g: 0, b: 0 });
             return;
@@ -2762,14 +2712,14 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
 
     private new_server_on_click(): void
     {
-        this.client.polyfight_canvas.add_notification({ message: "Log into Google to create a new server.", r: 255, g: 0, b: 0 });
+        this.client.polyfight_canvas.add_notification({ message: "Connect a wallet to create a new server.", r: 255, g: 0, b: 0 });
     };
 
     private ranked_onclick(disabled: boolean): void
     {
         if (disabled)
         {
-            this.client.polyfight_canvas.add_notification({ message: "Log into Google to play in 1v1 modes.", r: 255, g: 0, b: 0 });
+            this.client.polyfight_canvas.add_notification({ message: "Connect a wallet to play in 1v1 modes.", r: 255, g: 0, b: 0 });
         }
         else
         {

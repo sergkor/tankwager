@@ -1,4 +1,4 @@
-import firebase from "../auth/firebase";
+import wallet from "../auth/wallet";
 import Client from "../client";
 import { IS_PROD, PROTIPS, SERVER_URLS } from "../const/consts";
 import { OutgoingPacketHeader, RenderPhase } from "../const/enums";
@@ -6,8 +6,6 @@ import TankEntity from "../entity/tank_entity";
 import { lerp } from "../utils/functions";
 import PacketHandler from "./packets";
 import SwiftStream from "./stream";
-
-const { auth } = firebase;
 
 const MAX_RETRIES: number = 5;
 
@@ -78,7 +76,8 @@ export default class WebSocketManager
 
     public get is_host()
     {
-        return auth.currentUser?.uid && this.current_server?.host == auth.currentUser?.uid;
+        const uid = wallet.current_user()?.uid;
+        return uid && this.current_server?.host == uid;
     }
 
     public calculate_latency(): number
@@ -286,7 +285,7 @@ export default class WebSocketManager
         
         if (this.client.polyfight_elements) this.notify_disconnected("Connecting to server...");
         
-        this.polyfight_connection = new WebSocket(url + `&token=${auth.currentUser?.accessToken || "undefined"}`);
+        this.polyfight_connection = new WebSocket(url);
         // this.polyfight_connection = new WebSocket(url, undefined);
         this.polyfight_connection.binaryType = "arraybuffer";
         this.polyfight_connection.onopen = this.on_open.bind(this);

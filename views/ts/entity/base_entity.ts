@@ -12,8 +12,6 @@ import ProjectileEntity from "./projectile_entity";
 import ShapeEntity from "./shape_entity";
 import TankEntity from "./tank_entity";
 
-import firebase from "../auth/firebase";
-const { app, auth, provider, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } = firebase;
 
 /** A class representing a the base entity. */
 export default abstract class BaseEntity
