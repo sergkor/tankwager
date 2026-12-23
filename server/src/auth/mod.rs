@@ -13,6 +13,7 @@ use crate::error;
 use challenge::ChallengeStore;
 
 pub mod challenge;
+pub mod google;
 pub mod request;
 pub mod routes;
 pub mod session;
@@ -65,5 +66,32 @@ pub async fn current_uid(
     match session::token_from(headers) {
         Some(token) => blocking(auth, move |pool| session::find_session(pool, &token)).await,
         None => Ok(None),
+    }
+}
+
+/// Reads an optional setting from the contents of `tokens.txt`. Empty values count as missing.
+pub fn optional_setting(contents: &str, key: &str) -> Option<String>
+{
+    contents
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(name, _)| name.trim() == key)
+        .map(|(_, value)| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+mod tests
+{
+    use super::*;
+
+    #[test]
+    fn optional_settings_can_be_missing_or_empty()
+    {
+        let contents = "A= 1\nGOOGLE_CLIENT_ID= abc.example \nEMPTY= \n";
+        let id = optional_setting(contents, "GOOGLE_CLIENT_ID");
+        assert_eq!(id.as_deref(), Some("abc.example"));
+        assert_eq!(optional_setting(contents, "EMPTY"), None);
+        assert_eq!(optional_setting(contents, "CLIENT_ID"), None);
     }
 }

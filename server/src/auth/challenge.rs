@@ -21,20 +21,65 @@ pub const MAX_CHALLENGES: usize = 10_000;
 /// Base mainnet. Only part of the signed text; no chain is contacted.
 const CHAIN_ID: u32 = 8453;
 
+/// Values waiting to be claimed once, keyed by nonce.
+pub struct Pending<T>
+{
+    entries: HashMap<String, (T, Instant)>,
+}
+
+impl<T> Default for Pending<T>
+{
+    fn default() -> Self
+    {
+        Pending {
+            entries: HashMap::new(),
+        }
+    }
+}
+
+impl<T> Pending<T>
+{
+    /// Stores the value `create` builds for a new nonce, and returns the nonce.
+    /// Returns `None` if too many logins are pending.
+    pub fn issue(&mut self, now: Instant, create: impl FnOnce(&str) -> T) -> Option<String>
+    {
+        if self.entries.len() >= MAX_CHALLENGES {
+            self.entries.retain(|_, (_, expires)| *expires > now);
+            if self.entries.len() >= MAX_CHALLENGES {
+                return None;
+            }
+        }
+
+        let nonce = random_hex::<16>();
+        let value = create(&nonce);
+        self.entries
+            .insert(nonce.clone(), (value, now + CHALLENGE_LIFETIME));
+        Some(nonce)
+    }
+
+    /// Removes a value, so each nonce works at most once.
+    pub fn consume(&mut self, nonce: &str, now: Instant) -> Option<T>
+    {
+        self.entries
+            .remove(nonce)
+            .filter(|(_, expires)| *expires > now)
+            .map(|(value, _)| value)
+    }
+}
+
 /// A sign-in message waiting for its signature.
 pub struct Challenge
 {
     /// The lowercase address that must have signed the message.
     pub address: String,
     pub message: String,
-    expires: Instant,
 }
 
-/// Pending sign-in messages, keyed by nonce.
+/// Pending wallet sign-in messages.
 #[derive(Default)]
 pub struct ChallengeStore
 {
-    entries: HashMap<String, Challenge>,
+    pending: Pending<Challenge>,
 }
 
 impl ChallengeStore
@@ -49,48 +94,36 @@ impl ChallengeStore
         utc: DateTime<Utc>,
     ) -> Option<(String, String)>
     {
-        if self.entries.len() >= MAX_CHALLENGES {
-            self.entries.retain(|_, challenge| challenge.expires > now);
-            if self.entries.len() >= MAX_CHALLENGES {
-                return None;
-            }
-        }
-
-        let nonce = random_hex::<16>();
         let domain = origin.split("://").nth(1).unwrap_or(origin);
         let expires_utc = utc + chrono::Duration::seconds(CHALLENGE_LIFETIME.as_secs() as i64);
-        let message = format!(
-            "{domain} wants you to sign in with your Ethereum account:\n\
-             {address}\n\n\
-             Sign in to play. This does not send a transaction or cost gas.\n\n\
-             URI: {origin}\n\
-             Version: 1\n\
-             Chain ID: {CHAIN_ID}\n\
-             Nonce: {nonce}\n\
-             Issued At: {issued}\n\
-             Expiration Time: {expires}",
-            address = checksum_address(address),
-            issued = utc.to_rfc3339_opts(SecondsFormat::Secs, true),
-            expires = expires_utc.to_rfc3339_opts(SecondsFormat::Secs, true),
-        );
-
-        self.entries.insert(
-            nonce.clone(),
+        let mut text = String::new();
+        let nonce = self.pending.issue(now, |nonce| {
+            text = format!(
+                "{domain} wants you to sign in with your Ethereum account:\n\
+                 {address}\n\n\
+                 Sign in to play. This does not send a transaction or cost gas.\n\n\
+                 URI: {origin}\n\
+                 Version: 1\n\
+                 Chain ID: {CHAIN_ID}\n\
+                 Nonce: {nonce}\n\
+                 Issued At: {issued}\n\
+                 Expiration Time: {expires}",
+                address = checksum_address(address),
+                issued = utc.to_rfc3339_opts(SecondsFormat::Secs, true),
+                expires = expires_utc.to_rfc3339_opts(SecondsFormat::Secs, true),
+            );
             Challenge {
                 address: address.to_string(),
-                message: message.clone(),
-                expires: now + CHALLENGE_LIFETIME,
-            },
-        );
-        Some((nonce, message))
+                message: text.clone(),
+            }
+        })?;
+        Some((nonce, text))
     }
 
     /// Removes a challenge, so each nonce works at most once.
     pub fn consume(&mut self, nonce: &str, now: Instant) -> Option<Challenge>
     {
-        self.entries
-            .remove(nonce)
-            .filter(|challenge| challenge.expires > now)
+        self.pending.consume(nonce, now)
     }
 }
 
