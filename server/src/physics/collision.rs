@@ -37,11 +37,11 @@ pub fn detect_collision(entity1: &mut BaseEntity, entity2: &mut BaseEntity) -> b
 
 pub fn resolve_collision(entity1: &mut GenericEntity, entity2: &mut GenericEntity)
 {
-    let ELASTICITY_FORCE = 5.0;
+    let elasticity_force = 5.0;
 
     let entity1_elasticity = {
         if let GenericEntity::Projectile(p) = entity1 {
-            -ELASTICITY_FORCE + 0.5
+            -elasticity_force + 0.5
         } else {
             entity1.get_base_entity().identity.elasticity
         }
@@ -49,7 +49,7 @@ pub fn resolve_collision(entity1: &mut GenericEntity, entity2: &mut GenericEntit
 
     let entity2_elasticity = {
         if let GenericEntity::Projectile(p) = entity2 {
-            -ELASTICITY_FORCE
+            -elasticity_force
         } else {
             entity1.get_base_entity().identity.elasticity
         }
@@ -62,11 +62,11 @@ pub fn resolve_collision(entity1: &mut GenericEntity, entity2: &mut GenericEntit
     let total_radius = entity1.radius + entity2.radius;
 
     entity1.velocity += Vec2::from_polar(
-        (entity1_elasticity + ELASTICITY_FORCE) * (entity2.radius / total_radius),
+        (entity1_elasticity + elasticity_force) * (entity2.radius / total_radius),
         angle,
     );
     entity2.velocity -= Vec2::from_polar(
-        (entity2_elasticity + ELASTICITY_FORCE) * (entity1.radius / total_radius),
+        (entity2_elasticity + elasticity_force) * (entity1.radius / total_radius),
         angle,
     );
 
