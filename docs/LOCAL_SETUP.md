@@ -8,18 +8,51 @@ Two processes plus a database:
 | Web client (TypeScript) | `views/` | <http://localhost:3000> |
 | MySQL | Docker | `127.0.0.1:3306` |
 
-## Prerequisites
+Playing as a guest needs no accounts, keys or test data. Wallet and Google login are optional extras, described under [Test](#test).
 
-- [rustup](https://rustup.rs). `server/rust-toolchain.toml` selects the required nightly, which rustup downloads on the first build.
-- Node.js and npm (tested with Node 18.20)
-- Docker
-- Free ports: 3000, 3306 and 8081
+## 1. Install the tools
 
-## Setup (once)
+These commands are for macOS with [Homebrew](https://brew.sh). On other systems, install the same tools from their own sites.
 
-Run every block from the repository root.
+```sh
+xcode-select --install                # C compiler and Git; reports an error if already installed
+brew install node@24 && brew link --force --overwrite node@24
+brew install --cask docker-desktop    # then open Docker Desktop once and wait until it is running
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
 
-### 1. Start MySQL
+Skip any tool you already have. Then open a new terminal and check them:
+
+```sh
+git --version && cc --version && node -v && npm -v && rustup --version && docker info --format '{{.ServerVersion}}'
+```
+
+| Tool | Used for | Version |
+|---|---|---|
+| Rust, through rustup | Game server | `nightly-2024-07-20`, downloaded automatically on the first build |
+| Node.js and npm | Web client | Tested with Node 18.20 and 24 |
+| Docker | MySQL 8.4 | Any recent version |
+| C compiler | Some Rust libraries | Xcode Command Line Tools |
+| OpenSSL command | Server tests only | Included with macOS |
+
+You also need about 5 GB of free disk space, an internet connection for the first build, and free ports 3000, 3306 and 8081. This should print nothing:
+
+```sh
+lsof -nP -iTCP:3000 -iTCP:3306 -iTCP:8081 -sTCP:LISTEN
+```
+
+## 2. Get the code
+
+Wallet and Google login are on the `wallet-login` branch until it is merged.
+
+```sh
+cd tankwager
+git checkout wallet-login
+```
+
+Run every later block from this folder, the repository root.
+
+## 3. Create the database
 
 ```sh
 docker run -d --name tankwager-mysql \
@@ -29,9 +62,17 @@ docker run -d --name tankwager-mysql \
   mysql:8.4
 ```
 
-The server creates its `USERS` table itself. After a reboot, use `docker start tankwager-mysql`.
+Wait until it accepts connections, usually under a minute:
 
-### 2. Create `server/tokens.txt`
+```sh
+until docker exec tankwager-mysql mysql -h127.0.0.1 -uroot -plocaldev -e 'SELECT 1' >/dev/null 2>&1; do sleep 1; done; echo ready
+```
+
+There is nothing to import. The server creates its tables (`USERS`, `ACCOUNTS` and `SESSIONS`) when it starts, and the arena when it runs. Accounts appear when players log in.
+
+If the container already exists, for example after a reboot, run `docker start tankwager-mysql` instead.
+
+## 4. Create the settings file
 
 ```sh
 cat > server/tokens.txt <<'EOF'
@@ -43,9 +84,16 @@ GOOGLE_CLIENT_ID=
 EOF
 ```
 
-Keep the `KEY= value` format, including the space after `=`. The file is gitignored; never commit real keys. `ALLOWED_ORIGINS` lists the sites players may log in from, separated by commas. An empty `GOOGLE_CLIENT_ID` hides Google login.
+| Setting | Local value |
+|---|---|
+| `MYSQL_IP`, `MYSQL_PASSWORD` | Must match the container above |
+| `ALLOWED_ORIGINS` | Sites players may log in from, separated by commas |
+| `PROXY_API_KEY` | Must be present, but any text works locally |
+| `GOOGLE_CLIENT_ID` | Empty hides Google login. See [Google login](#google-login) to turn it on |
 
-### 3. Install client dependencies
+Keep the `KEY= value` format, including the space after `=`. The file is gitignored; never commit real keys. No other file needs filling in: `server/script.json` is in the repository, and `.env` is not needed.
+
+## 5. Install the client libraries
 
 ```sh
 npm install --legacy-peer-deps
@@ -53,7 +101,7 @@ npm install --legacy-peer-deps
 
 The flag is required: `uglifyjs-webpack-plugin` declares webpack 4, but the project uses webpack 5.
 
-## Run
+## 6. Run
 
 **Terminal 1, server.** Start it from `server/`, because it reads `tokens.txt` and `script.json` from the current directory.
 
@@ -61,15 +109,19 @@ The flag is required: `uglifyjs-webpack-plugin` declares webpack 4, but the proj
 cd server && cargo run --release --locked
 ```
 
+The first build downloads Rust and all libraries, so it takes a few minutes. The server is ready when <http://127.0.0.1:8081/servers> lists one `FFA` server.
+
 **Terminal 2, client.**
 
 ```sh
 PROD=false npm run build && npm run serve
 ```
 
-`PROD=false` overrides `.env`, which is set to production. The "written outside of output.path" webpack warnings are harmless.
+`PROD=false` makes a development build even if you have an `.env` file that says otherwise. Check that `serve` prints port 3000: it picks another port if that one is taken, and login then fails. The "written outside of output.path" webpack warnings are harmless.
 
-Open <http://localhost:3000>. After changing client code, rebuild and refresh. After changing server code, restart the server.
+Open <http://localhost:3000>, close the two popups and click **Play as guest**.
+
+Next time, you only need `docker start tankwager-mysql` and the two terminal commands. After changing client code, rebuild and refresh. After changing server code, restart the server.
 
 > Avoid `npm start` and `npm run start:dev` for local work. They run `shuffler.js`, which increments `BUILD_ID` in both client and server source, so the server must then be rebuilt too. They also use the `PROD` value from `.env`.
 
@@ -130,6 +182,8 @@ For multiplayer, open a second browser window and join with another name.
 3. Choose a player name. **Log out** appears, and **New** can now create a sandbox.
 4. Reload the page. You should still be logged in.
 
+To try a 1v1 by hand, log in with a different wallet in a second browser profile.
+
 ### Google login
 
 1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create an OAuth client of type **Web application**.
@@ -137,8 +191,6 @@ For multiplayer, open a second browser window and join with another name.
 3. Set `GOOGLE_CLIENT_ID` in `server/tokens.txt` to the client ID, remove any `GOOGLE_KEYS_URL` line, and restart the server.
 4. Open <http://localhost:3000> (not `127.0.0.1`), click **Sign in with Google** and use Google's button. **New** and **1v1** stay locked.
 5. Click **Connect wallet**. This links the wallet and unlocks everything. Google alone now signs in to the same account.
-
-To try a 1v1 by hand, log in with a different wallet in a second browser profile.
 
 The escrow and payout features described in the README are not in this repository.
 
@@ -155,7 +207,7 @@ The escrow and payout features described in the README are not in this repositor
 | `403` "This origin is not allowed." | Add the exact address in the browser bar (scheme, host and port) to `ALLOWED_ORIGINS` in `server/tokens.txt`, then restart the server. |
 | "Could not fetch Google's keys" in the server log | The server cannot reach `www.googleapis.com`, or `GOOGLE_KEYS_URL` is still set. |
 | Google reports that the origin is not allowed | Add the address to the OAuth client's JavaScript origins. Changes can take a few minutes. |
-| Database errors about the `google_id` column | The local database predates Google login. Run `docker rm -f tankwager-mysql` and start again from step 1. |
+| Database errors about the `google_id` column | The local database predates Google login. Run `docker rm -fv tankwager-mysql` and start again from "Create the database". This deletes all local accounts. |
 | A script gets `ECONNREFUSED ::1:8081` | The server listens on IPv4 only. Use `127.0.0.1`. |
 
 ## Stop and clean up
@@ -166,7 +218,7 @@ Press Ctrl+C in both terminals, then:
 docker stop tankwager-mysql
 ```
 
-To delete the local database as well, run `docker rm tankwager-mysql`.
+To delete the container and all local accounts as well, run `docker rm -v tankwager-mysql`.
 
 ## Before deploying
 
