@@ -43,7 +43,7 @@ async fn main()
             private: false,
             max_players: 100,
             allowed_uids: Vec::new(),
-            bot_count: 16,
+            bot_count: 5,
         },
     );
 

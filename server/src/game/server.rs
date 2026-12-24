@@ -1,6 +1,5 @@
 use axum::extract::ws::Message;
 use bichannel::Channel;
-use chrono::Timelike;
 use eliza::Eliza;
 use futures_util::SinkExt;
 use rand::Rng;
@@ -44,6 +43,10 @@ use super::entity::{
         BaseEntity,
         GenericEntity,
         GenericEntityHelpers,
+    },
+    bot_skill::{
+        pick_bot,
+        BotSkill,
     },
     components::entity_identity::{
         get_projectile_identity,
@@ -167,6 +170,17 @@ pub enum ArenaState
     Closed,
 }
 
+/// Picks a random name and marks it as a bot's.
+fn random_bot_name(names: &[&str]) -> String
+{
+    format!("[BOT] {}", names[randi!(0, names.len() - 1)])
+        .chars()
+        .take(config::MAX_NICKNAME_LENGTH as usize)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
 /// The game server, responsible for managing the arena.
 pub struct GameServer
 {
@@ -240,14 +254,11 @@ impl GameServer
 
         let mut vec = Vec::with_capacity(255);
 
-        for i in 0..STUPIDS {
-            let name = {
-                let max_name_len = config::MAX_NICKNAME_LENGTH;
-                format!("[BOT] {}", STUPID_NAMES[randi!(0, STUPID_NAMES.len() - 1)])
-                    .chars()
-                    .take(max_name_len as usize)
-                    .collect()
-            };
+        // Bots in FFA differ by ELO instead.
+        let stupid_count = if config.game_mode == GameMode::FFA { 0 } else { STUPIDS };
+
+        for i in 0..stupid_count {
+            let name = random_bot_name(&STUPID_NAMES);
 
             vec.push(PrivilegeLevel::Bot {
                 ai: AI::new(0, false, false, TankBot::Stupid, |_, _, _, _| true),
@@ -263,18 +274,13 @@ impl GameServer
                 idx: i,
                 id: 0,
                 stupid: true,
-                chatbot: Box::new(Chatbot::default())
+                chatbot: Box::new(Chatbot::default()),
+                skill: BotSkill::random(),
             });
         }
 
-        for i in STUPIDS..255 {
-            let name = {
-                let max_name_len = config::MAX_NICKNAME_LENGTH;
-                BOT_NAMES[randi!(0, BOT_NAMES.len() - 1)]
-                    .chars()
-                    .take(max_name_len as usize)
-                    .collect()
-            };
+        for i in stupid_count..255 {
+            let name = random_bot_name(&BOT_NAMES);
 
             vec.push(PrivilegeLevel::Bot {
                 ai: AI::new(0, false, false, TankBot::Smart, |_, _, _, _| true),
@@ -290,7 +296,8 @@ impl GameServer
                 idx: i,
                 id: 0,
                 stupid: false,
-                chatbot: Box::new(Chatbot::default())
+                chatbot: Box::new(Chatbot::default()),
+                skill: BotSkill::random(),
             });
         }
 
@@ -566,52 +573,9 @@ impl GameServer
         }
     }
 
-    /// Fake bot count.
-    pub fn fake_bot_count(&self) -> u8
-    {
-        let now = chrono::Local::now();
-        let hour = now.hour();
-        let mut rng = rand::thread_rng();
-
-
-        // return STUPIDS as u8;
-
-        // let v = match hour {
-        //     0..=3 => rng.gen_range(3..=6),     // Midnight
-        //     4..=5 => rng.gen_range(6..=7),     // Early morning
-        //     6..=9 => rng.gen_range(7..=10),    // Morning
-        //     10..=13 => rng.gen_range(10..=13), // Late morning
-        //     14..=17 => rng.gen_range(13..=18), // Afternoon (PEAK TIME)
-        //     18..=21 => rng.gen_range(13..=15), // Evening
-        //     22..=24 => rng.gen_range(3..=6),   // Night
-        //     _ => 0,
-        // };
-
-        return 0;
-
-        let v = match hour {
-            0..=3 => rng.gen_range(0..=0),     // Midnight
-            4..=5 => rng.gen_range(0..=0),     // Early morning
-            6..=9 => rng.gen_range(0..=2),     // Morning
-            10..=13 => rng.gen_range(5..=8),   // Late morning
-            14..=17 => rng.gen_range(8..=10),  // Afternoon (PEAK TIME)
-            18..=21 => rng.gen_range(5..=8),   // Evening
-            22..=24 => rng.gen_range(3..=6),   // Night
-            _ => 0,
-        };
-
-        v + STUPIDS as u8
-    }
-
     /// Moves one frame forward in time.
     pub fn tick(&mut self, ws_server: &mut WebSocketServer)
     {
-        if self.ticks % seconds_to_ticks!(60 * 5) == 0 {
-            let bots = self.fake_bot_count();
-            self.config.bot_count = bots;
-            println!("Bot count: {} ({} bots, {} stupids)", bots, bots - STUPIDS as u8, STUPIDS);
-        }
-
         self.ticks += 1;
 
         match self.arena_state {
@@ -711,7 +675,8 @@ impl GameServer
                             idx,
                             id,
                             stupid,
-                            chatbot
+                            chatbot,
+                            skill,
                         } = &t.privilege
                         {
                             let mut indices = Vec::new();
@@ -735,7 +700,8 @@ impl GameServer
                                 idx: *idx,
                                 id: *id,
                                 stupid: *stupid,
-                                chatbot: chatbot.clone()
+                                chatbot: chatbot.clone(),
+                                skill: skill.clone(),
                             };
                         }
                     }
@@ -1312,23 +1278,21 @@ impl GameServer
 
         if bot_count > self.config.bot_count {
             let mut tank_displacement = bot_count - self.config.bot_count;
-            let mut to_delete: HashMap<usize, (u32, String)> = HashMap::new();
+            let mut to_delete: HashMap<usize, (u32, String, bool, BotSkill)> = HashMap::new();
             for (id, entity) in self.entities.iter() {
                 if tank_displacement == 0 {
                     break;
                 }
 
                 if let GenericEntity::Tank(t) = &*entity.borrow() {
-                    if let PrivilegeLevel::Bot { name, idx, .. } = &t.privilege {
-                        to_delete.insert(*idx, (*id, name.clone()));
+                    if let PrivilegeLevel::Bot { name, idx, stupid, skill, .. } = &t.privilege {
+                        to_delete.insert(*idx, (*id, name.clone(), *stupid, skill.clone()));
                         tank_displacement -= 1;
                     }
                 }
             }
 
-            for (idx, (id, name)) in to_delete.into_iter() {
-                let stupid = name.starts_with("[BOT]");
-
+            for (idx, (id, name, stupid, skill)) in to_delete.into_iter() {
                 self.delete_entity(id);
                 self.bots[idx] = PrivilegeLevel::Bot {
                     target_angle: 0.0,
@@ -1344,44 +1308,25 @@ impl GameServer
                     idx,
                     id: 0,
                     stupid,
-                    chatbot: Box::new(Chatbot::default())
+                    chatbot: Box::new(Chatbot::default()),
+                    skill,
                 };
             }
         }
 
+        for bot in self.bots.iter_mut() {
+            if let PrivilegeLevel::Bot { respawn, dead: DeadType::WantsRespawn, .. } = bot {
+                *respawn = respawn.saturating_sub(1);
+            }
+        }
+
         if self.config.bot_count > bot_count {
-            let tank_displacement = self.config.bot_count - bot_count;
-            let mut found_all_wanted = false;
-            let mut counter = 0;
-
-            while counter < tank_displacement {
-                counter += 1;
-
-                let mut dead_player: Option<PrivilegeLevel> = None;
-                let mut should_set_found_all_wanted = true;
-
-                for (idx, bot) in self.bots.iter_mut().enumerate() {
-                    if let PrivilegeLevel::Bot { respawn, dead, stupid, .. } = bot {
-                        let desired_type = if found_all_wanted { DeadType::Inactive } else { DeadType::WantsRespawn };
-
-                        if *stupid && *dead == desired_type {
-                            *respawn = 0;
-                            dead_player = Some(bot.clone());
-                            break;
-                        }
-
-                        if *respawn != 0 {
-                            *respawn -= 1;
-                            should_set_found_all_wanted = false;
-                            continue;
-                        }
-
-                        if *dead == desired_type {
-                            dead_player = Some(bot.clone());
-                            break;
-                        }
-                    }
-                }
+            for _ in 0..(self.config.bot_count - bot_count) {
+                let next_bot = pick_bot(self.bots.iter().map(|bot| match bot {
+                    PrivilegeLevel::Bot { dead, respawn, .. } => (dead.clone(), *respawn),
+                    _ => (DeadType::NotDead, 0),
+                }))
+                .map(|index| self.bots[index].clone());
 
                 if let Some(PrivilegeLevel::Bot {
                     target_angle,
@@ -1397,20 +1342,18 @@ impl GameServer
                     idx,
                     id,
                     stupid,
-                    chatbot
-                }) = dead_player
+                    chatbot,
+                    skill,
+                }) = next_bot
                 {
                     let is_new_spawn = !stupid && randf!(0.0, 1.0) < 0.05;
 
                     let name = if is_new_spawn && self.config.game_mode == GameMode::FFA {
-                        let max_name_len = config::MAX_NICKNAME_LENGTH;
-                        BOT_NAMES[randi!(0, BOT_NAMES.len() - 1)]
-                            .chars()
-                            .take(max_name_len as usize)
-                            .collect()
+                        random_bot_name(&BOT_NAMES)
                     } else {
                         name.clone()
                     };
+                    let skill = if is_new_spawn { BotSkill::random() } else { skill };
                     let chatbot = if is_new_spawn { Box::new(Chatbot::default()) } else { chatbot };
 
                     let id = TankEntity::new(
@@ -1512,6 +1455,7 @@ impl GameServer
                             id,
                             stupid,
                             chatbot,
+                            skill,
                         };
 
                         // todo randomise tank/build/score/level
@@ -1563,9 +1507,6 @@ impl GameServer
 
                         bot_count += 1;
                     }
-                } else if !found_all_wanted && should_set_found_all_wanted && self.config.bot_count != bot_count { 
-                    found_all_wanted = true;
-                    counter -= 1;
                 }
             }
         }
@@ -1578,5 +1519,120 @@ impl GameServer
         // shape_mspt, projectile_mspt, clan_mspt, collision_mspt, shape_respawn_mspt, self.mspt);
 
         // println!("Time elapsed: {:?}", time.elapsed());
+    }
+}
+
+#[cfg(test)]
+mod tests
+{
+    use super::*;
+    use crate::connection::apis::{
+        tests::test_pool,
+        DatabaseContext,
+    };
+
+    fn config(game_mode: GameMode, bot_count: u8) -> GameServerConfig
+    {
+        GameServerConfig {
+            arena_size: 14000.0,
+            wanted_shape_count: 100,
+            disabled_flags: Vec::new(),
+            private: false,
+            game_mode,
+            max_players: 100,
+            allowed_uids: Vec::new(),
+            bot_count,
+        }
+    }
+
+    fn ws_server() -> WebSocketServer
+    {
+        WebSocketServer {
+            ws_clients: HashMap::new(),
+            counter: 0,
+            ticks: 0,
+            db: DatabaseContext {
+                pool: test_pool(),
+                leaderboard: Default::default(),
+            },
+            ranked_clients: Default::default(),
+            ranked_requests: HashMap::new(),
+        }
+    }
+
+    /// Ticks as if a full frame had passed, so entities move at normal speed.
+    fn tick(game: &mut GameServer, ws_server: &mut WebSocketServer)
+    {
+        game.last_tick = Instant::now() - std::time::Duration::from_millis(config::MSPT);
+        game.tick(ws_server);
+    }
+
+    /// The entity ID, name and ELO of every living bot.
+    fn living_bots(game: &GameServer) -> Vec<(u32, String, f32)>
+    {
+        let mut bots = Vec::new();
+        for (id, entity) in game.entities.iter() {
+            if let GenericEntity::Tank(t) = &*entity.borrow()
+                && t.base_entity.alive
+                && let PrivilegeLevel::Bot { skill, stupid, .. } = &t.privilege
+            {
+                assert!(!stupid);
+                bots.push((*id, t.name.clone(), skill.elo));
+            }
+        }
+        bots
+    }
+
+    #[test]
+    fn ffa_bots_are_marked_and_differ_in_elo()
+    {
+        let bots = GameServer::generate_bots(&config(GameMode::FFA, 5));
+        let mut elos = HashSet::new();
+        for (index, bot) in bots.iter().enumerate() {
+            let PrivilegeLevel::Bot { name, idx, stupid, skill, .. } = bot else { panic!() };
+            assert_eq!(*idx, index);
+            assert!(!stupid);
+            assert!(name.starts_with("[BOT]") && name.chars().count() <= config::MAX_NICKNAME_LENGTH as usize);
+            elos.insert(skill.elo as u32);
+        }
+        assert!(elos.len() > 50);
+    }
+
+    #[test]
+    #[ignore = "needs the local MySQL container"]
+    fn five_bots_stay_alive_in_ffa()
+    {
+        let mut ws_server = ws_server();
+        let mut game = GameServer::new(config(GameMode::FFA, 5), None);
+
+        let mut previous_count = 5;
+
+        // More than five minutes, as the bot count used to be reset at that interval.
+        for i in 1..=8000 {
+            tick(&mut game, &mut ws_server);
+            let bots = living_bots(&game);
+            // A bot killed in a fight during a tick is replaced in the next one.
+            assert!(bots.len() <= 5 && bots.len().max(previous_count) == 5, "tick {i}: {}", bots.len());
+            previous_count = bots.len();
+            assert!(bots.iter().all(|(_, name, _)| name.starts_with("[BOT]")));
+
+            // Kill one bot regularly, and all of them now and then.
+            let kills = if i % 1000 == 0 { 5 } else if i % 50 == 0 { 1 } else { 0 };
+            for (id, ..) in bots.iter().take(kills) {
+                game.entities[id].borrow_mut().get_mut_base_entity().alive = false;
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the local MySQL container"]
+    fn sandboxes_have_no_bots()
+    {
+        let mut ws_server = ws_server();
+        let mut game = GameServer::new(config(GameMode::Sandbox, 0), None);
+        for _ in 0..100 {
+            tick(&mut game, &mut ws_server);
+        }
+        assert!(living_bots(&game).is_empty());
     }
 }

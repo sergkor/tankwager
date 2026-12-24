@@ -70,6 +70,7 @@ use super::{
         GenericEntity,
         GenericEntityHelpers,
     },
+    bot_skill::BotSkill,
     components::{
         entity_identity::{
             self,
@@ -155,7 +156,8 @@ pub enum PrivilegeLevel
         idx: usize,
         id: u32,
         stupid: bool,
-        chatbot: Box<Chatbot>
+        chatbot: Box<Chatbot>,
+        skill: BotSkill,
     },
     Player,
     Host,
@@ -1127,6 +1129,7 @@ impl TankEntity
                 id,
                 stupid,
                 chatbot,
+                skill,
             } = &mut self.privilege
             {
                 *id = self.base_entity.id;
@@ -1179,12 +1182,15 @@ impl TankEntity
                         let mut is_dangerous = false;
                         let mut needs_distancing = true;
                         let mut targetting_shape = false;
-                        let mut lerp_value = 0.15;
+                        let mut lerp_value = skill.turn_rate;
+                        let mut target_velocity = Vec2::default();
                         let mut recent_msg = String::new();
 
                         if let Some(t) = entities.get(&target) {
                             match &*t.borrow() {
                                 GenericEntity::Tank(t) => {
+                                    target_velocity = t.base_entity.velocity;
+
                                     if !*stupid {
                                         is_dangerous = matches!(t.base_entity.identity.category, TankCategories::Destroyer | TankCategories::Factory | TankCategories::Drone);
 
@@ -1205,12 +1211,14 @@ impl TankEntity
                                     }
     
                                     if s.shape == ShapeType::SmallCrasher || s.shape == ShapeType::LargeCrasher {
-                                        lerp_value = 0.35;
+                                        lerp_value = skill.turn_rate * 2.0;
                                     }
     
                                     targetting_shape = true;
                                 },
                                 GenericEntity::Projectile(p) => {
+                                    target_velocity = p.base_entity.velocity;
+
                                     for entity in p.base_entity.owned_by.iter() {
                                         if let Some(entity) = entities.get(entity) && let GenericEntity::Tank(t) = &*entity.borrow() {
                                             recent_msg = t.messages.last().unwrap_or(&("".to_string(), 0)).0.clone();
@@ -1229,6 +1237,16 @@ impl TankEntity
                         }
 
                         *target_angle = ai.movement.angle(None);
+
+                        if !*stupid && !targetting_shape {
+                            let bullet_speed = self.base_entity.identity.turrets.first().map_or(0.0, |turret| {
+                                turret.projectile_speed + 5.0
+                                    + self.stats.stat_investments[UpgradeStats::ProjectileSpeed as usize] as f32 * 2.0
+                            });
+                            let position = self.base_entity.position;
+                            *target_angle = skill.aim_at(position, ai.aim, target_velocity, bullet_speed).angle(Some(position))
+                                + skill.aim_offset(self.base_entity.id, self.base_entity.ticks);
+                        }
                         
                         if *stupid { 
                             self.base_entity.angle = *target_angle;
@@ -1239,6 +1257,7 @@ impl TankEntity
                         }
     
                         let health_percent = self.base_entity.health / self.base_entity.max_health;
+                        let retreating = !*stupid && !targetting_shape && health_percent < skill.retreat_health;
                         let max_dist = if is_dangerous { 1200.0 } else { 600.0 };
                         let min_dist = if !*stupid { if is_dangerous { max_dist } else { (max_dist * (1.0 - health_percent) * *randomness).max(max_dist / 2.0) } } else { 100.0 };
     
@@ -1252,6 +1271,10 @@ impl TankEntity
         
                                     if let GenericEntity::Projectile(p) = entity {
                                         if p.base_entity.owned_by.contains(&self.base_entity.id) {
+                                            continue;
+                                        }
+
+                                        if !skill.dodges(self.base_entity.id, p.base_entity.id) {
                                             continue;
                                         }
         
@@ -1271,7 +1294,7 @@ impl TankEntity
 
                         *roam_pos = ai.aim;
     
-                        if !*stupid && (ai.aim.distance(self.base_entity.position) < min_dist || is_dangerous) {
+                        if !*stupid && (ai.aim.distance(self.base_entity.position) < min_dist || is_dangerous || retreating) {
                             let angle = (ai.aim - self.base_entity.position).angle(None);
                             velocity += Vec2::from_polar(self.base_entity.speed, angle + std::f32::consts::PI) * dt;
                         }
@@ -1300,7 +1323,7 @@ impl TankEntity
                             velocity +=
                                 Vec2::from_polar(self.base_entity.speed, angle + offset)
                                     * dt;
-                        } else if !is_dangerous {
+                        } else if !is_dangerous && !retreating {
                             velocity += (ai.movement * self.base_entity.speed) * dt;
                         }
 
