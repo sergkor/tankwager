@@ -648,6 +648,9 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         {
             const theme = themes[i];
 
+            // Browsers which saved their themes before the game was renamed still have the old name.
+            if (theme.name === "Polyfight") theme.name = "Tankwager";
+
             const theme_keys = Object.keys(theme);
             const unknown_keys = THEME_CONFIG_OPTIONS.map(x => x.name).filter(x => !theme_keys.includes(x));
 
