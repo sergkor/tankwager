@@ -759,8 +759,13 @@ async fn on_message(
                                     !tank.base_entity.force_invincible;
                             }
 
+                            // Spectators cannot be killed, so this is their only way out.
+                            let is_spectator =
+                                tank.base_entity.identity.id == EntityIdentityIds::Spectator as u8;
+
                             if inputs.is_set(Inputs::Suicide)
-                                && (game_server.config.game_mode == GameMode::Sandbox
+                                && (is_spectator
+                                    || game_server.config.game_mode == GameMode::Sandbox
                                     || game_server.config.game_mode == GameMode::LastManStanding)
                             {
                                 tank.base_entity.alive = false;
