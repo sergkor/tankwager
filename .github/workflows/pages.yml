@@ -35,6 +35,10 @@ jobs:
           sed -i 's/IS_PROD: boolean = false/IS_PROD: boolean = true/' views/ts/const/consts.ts
           grep -q 'IS_PROD: boolean = true' views/ts/const/consts.ts
           npm run build
+      - name: Make browsers load the new files after each release
+        run: |
+          sed -i "s|\./client\.js\"|./client.js?v=$GITHUB_SHA\"|; s|\"style\.css\"|\"style.css?v=$GITHUB_SHA\"|" views/public/index.html
+          test "$(grep -c "?v=$GITHUB_SHA" views/public/index.html)" = 2
       - uses: actions/upload-pages-artifact@v5
         with:
           path: views/public
