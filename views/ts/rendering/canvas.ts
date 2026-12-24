@@ -740,6 +740,7 @@ export default class Canvas
             if (!dead)
             {
                 this.render_upgrade_tanks(delta_tick);
+                if (this.client.entity.identity_id == EntityIdentityIds.Spectator) this.render_spectator_hint();
     
                 this.context.resetTransform();
     
@@ -775,6 +776,23 @@ export default class Canvas
 
         this.render_notifications(timestamp);
     };
+
+    /** Tells spectators how to play again. */
+    private render_spectator_hint(): void
+    {
+        this.context.save();
+        this.context.resetTransform();
+
+        const factor = Math.max(this.canvas.width / 1920, this.canvas.height / 1080);
+        this.context.scale(factor, factor);
+
+        const exit = this.is_mobile ? "Tap the rope button to exit, then Spawn to play again" : "Press O to exit, then Enter to respawn";
+        const x = this.canvas.width / factor / 2;
+        this.write_text("You are spectating", x, 270, 30, "#FFFFFF", 4, "#000000", true);
+        this.write_text(exit, x, 305, 20, "#FFFFFF", 3, "#000000", true);
+
+        this.context.restore();
+    }
 
     private send_packets()
     {

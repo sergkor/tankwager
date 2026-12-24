@@ -165,6 +165,9 @@ export default class TankEntity extends BaseEntity
             this.identity.upgrade_notif?.splice(i, 1);
         }
 
+        // Spectators are never drawn, so they cannot fade out before the death screen.
+        if (this.dying_phase == DyingPhase.Dying && this.identity_id == EntityIdentityIds.Spectator) this.opacity = 0;
+
         if (this.dying_phase == DyingPhase.Dying) this.destroy(context, dt);
         else if (this.dying_phase == DyingPhase.Dead && this.id == this.client.entity.id)
         {

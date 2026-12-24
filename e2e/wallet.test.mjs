@@ -13,6 +13,7 @@ const random_name = () => "t" + randomBytes(5).toString("hex");
 
 const KEY_FILE = new URL("test-key.pem", import.meta.url);
 const KEYS_PORT = 3999;
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
 // Stands in for Google's signing key. Kept between runs, because the server caches it.
 if (!existsSync(KEY_FILE))
@@ -372,4 +373,61 @@ describe("wallet login", { concurrency: 3 }, () =>
         assert.ok(await changed(0), "the winner's ELO did not change");
         assert.ok(await changed(1), "the loser's ELO did not change");
     });
+});
+
+describe("spectator mode", { concurrency: 2 }, () =>
+{
+    for (const mobile of [false, true])
+        it(`tells ${mobile ? "mobile" : "desktop"} players in FFA how to leave, and lets them respawn`, async () =>
+        {
+            const context = await browser.newContext(mobile ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, userAgent: IPHONE } : { viewport: { width: 1280, height: 720 } });
+            const page = await context.newPage();
+            page.setDefaultTimeout(10_000);
+
+            // The game draws its text on canvases, so record what is drawn.
+            await page.addInitScript(() =>
+            {
+                localStorage.setItem("has_visited", "1");
+                window.drawn = {};
+                const fill_text = CanvasRenderingContext2D.prototype.fillText;
+                CanvasRenderingContext2D.prototype.fillText = function (text, ...position)
+                {
+                    window.drawn[text] = performance.now();
+                    return fill_text.call(this, text, ...position);
+                };
+            });
+            const sees = text => page.waitForFunction(text => performance.now() - window.drawn[text] < 300, text);
+            const hint = mobile ? "Tap the rope button to exit, then Spawn to play again" : "Press O to exit, then Enter to respawn";
+
+            await page.goto(CLIENT);
+            await page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
+            await page.locator("#server-entry.selected").waitFor();
+            await spawn(page, "guest");
+
+            // Spectator is the first tank in the upgrade menu.
+            await sees("Spectator");
+            const menu = page.locator("#upgrades_canvas");
+            for (let i = 0; i < 10 && !await page.evaluate(() => window.drawn["You are spectating"]); ++i)
+            {
+                const { x, y, width } = await menu.boundingBox();
+                await page.mouse.click(x + width * 0.29, y + width * 0.27, { delay: 100 });
+                await page.waitForTimeout(500);
+            }
+
+            await sees("You are spectating");
+            await sees(hint);
+            if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/spectator-${mobile ? "mobile" : "desktop"}.png` });
+
+            if (mobile) await page.locator("#suicide").tap();
+            else await page.keyboard.press("o", { delay: 100 });
+            await sees("You were killed by:");
+
+            await page.keyboard.press("Enter");
+            await page.locator(".container.show").waitFor();
+            await page.keyboard.press("Enter");
+            await page.locator(".container.show").waitFor({ state: "hidden" });
+            await sees("Spectator"); // The upgrade menu is back.
+            await page.waitForFunction(text => performance.now() - window.drawn[text] > 300, hint);
+            await context.close();
+        });
 });
