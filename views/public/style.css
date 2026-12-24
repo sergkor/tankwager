@@ -1445,12 +1445,6 @@ input[type='color'] {
     margin-right: 10px;
 }
 
-#ranked-region
-{
-    margin-left: 5px;
-    color: black;
-}
-
 *:focus
 {
     outline: none;

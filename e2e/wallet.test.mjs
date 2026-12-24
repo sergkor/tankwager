@@ -155,6 +155,7 @@ async function create_sandbox(page, is_private = false)
 {
     const created = page.waitForResponse(response => response.url().includes("/create_server"));
     await page.click("#new_server");
+    assert.doesNotMatch(await page.locator(".swal2-popup").innerText(), /region/i);
     if (is_private) await page.check("#privacy-checkbox", { force: true });
     await page.click(".swal2-confirm");
     const response = await created;
@@ -196,6 +197,9 @@ describe("wallet login", { concurrency: 3 }, () =>
     it("lets guests play but not create sandboxes", async () =>
     {
         const { page, log } = await open({ wallet: null });
+        await page.locator("#server-entry.selected").waitFor();
+        assert.deepEqual(await page.locator("#server-entry.selected span").count(), 2, "expected only the mode and players");
+        assert.doesNotMatch(await page.locator("body").innerText(), /NYC|New York|Region/i);
         await expect_locked(page, "#new_server");
         await expect_locked(page, "[id='1v1']");
         await spawn(page, "guest");

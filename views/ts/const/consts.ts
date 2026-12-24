@@ -14,12 +14,6 @@ export const SERVER_URLS: { [key: string]: any } = IS_LOCAL ?
     nyc: "wss://api.tankwager.win",
 };
 
-export const SERVER_NAMES: { [key: string]: string } =
-{
-    nyc: "New York City",
-    fra: "Frankfurt",
-}
-
 /** Whether or not the server is in production. */
 export const IS_PROD: boolean = false;
 

@@ -1,7 +1,7 @@
 import nipplejs from 'nipplejs';
 
 import Client from "../client";
-import { BUILD_ID, CHANGELOG_CONTENT, THEME_CONFIG, THEME_CONFIG_OPTIONS, FINGERPRINT, INFORMATION_CONTENT, SERVER_URLS, refresh_config, ARENA_CONFIG, SERVER_NAMES, PROTIPS, MAX_MESSAGE_LENGTH } from "../const/consts";
+import { BUILD_ID, CHANGELOG_CONTENT, THEME_CONFIG, THEME_CONFIG_OPTIONS, FINGERPRINT, INFORMATION_CONTENT, SERVER_URLS, refresh_config, ARENA_CONFIG, PROTIPS, MAX_MESSAGE_LENGTH } from "../const/consts";
 import { ConfigOptionTypes, DyingPhase, EntityIdentityIds, Inputs, InputMap, RenderPhase, SpinType, TankCategories, UpgradeStats } from "../const/enums";
 import Vector from "../utils/vector";
 
@@ -131,8 +131,6 @@ export default class Elements
     public readonly scoring: HTMLDivElement = document.getElementById("scoring")! as HTMLDivElement;
     public readonly ranked: HTMLButtonElement = document.getElementById("1v1")! as HTMLButtonElement;
 
-    public readonly ranked_region: HTMLSelectElement = document.getElementById("ranked-region")! as HTMLSelectElement;
-
     public readonly teambuilder_teams_buttons: HTMLDivElement = document.getElementById("teambuilder-teams-buttons")! as HTMLDivElement;
     public readonly teambuilder_teamedit_buttons: HTMLDivElement = document.getElementById("teambuilder-teamedit-buttons")! as HTMLDivElement;
 
@@ -187,7 +185,6 @@ export default class Elements
         this.chat_input.setAttribute('maxlength', MAX_MESSAGE_LENGTH.toString());
 
         this.textbox.value = window.localStorage.name || "";
-        this.ranked_region.innerHTML = Object.keys(SERVER_URLS).map(x => `<option value="${x}">${SERVER_NAMES[x]}</option>`).join("\n");
 
         /** Add event listeners to the elements. */
         this.stats.addEventListener("click", this.stats_on_click.bind(this));
@@ -417,7 +414,6 @@ export default class Elements
             
             /**
              * Multiple Options:
-             * - Region Selection
              * - Public/Private
              */
 
@@ -428,12 +424,6 @@ export default class Elements
                 icon: "info",
                 html: `
                 <div style="display: flex; justify-content: center; align-items: center; flex-direction: column;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; width: 100%">
-                        <span>Region:</span>
-                        <select style="color: black;" id="region-selector">
-                            ${Object.keys(SERVER_URLS).map(x => `<option value="${x}">${SERVER_NAMES[x]}</option>`).join("\n")}
-                        </select>
-                    </div>
                     <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
                         <span>Unlisted?</span>
                         <input type="checkbox" id="privacy-checkbox" />
@@ -448,7 +438,7 @@ export default class Elements
             
             if (!result.isConfirmed) return;
 
-            const region = (document.getElementById("region-selector") as HTMLSelectElement).options[(document.getElementById("region-selector") as HTMLSelectElement).selectedIndex].value;
+            const region = this.client.tankwager_connection.preferred_region;
             const isPrivate = (document.getElementById("privacy-checkbox") as HTMLInputElement).checked;
 
             /** @ts-ignore */
@@ -2057,8 +2047,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                 }
                 else
                 {
-                    const region = this.ranked_region.value;
-                    const url = SERVER_URLS[region.toLowerCase()] + "/1v1?id=null";
+                    const url = SERVER_URLS[this.client.tankwager_connection.preferred_region] + "/1v1?id=null";
                     
                     const tanks: any[] = [];
                     /** @ts-ignore */
@@ -2342,12 +2331,8 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                     const players = document.createElement("span");
                     players.textContent = `${server.player_count} players`;
     
-                    const region = document.createElement("span");
-                    region.textContent = server.region;
-    
                     entry.appendChild(name);
                     entry.appendChild(players);
-                    entry.appendChild(region);
     
                     entry.addEventListener("click", async () =>
                     {
