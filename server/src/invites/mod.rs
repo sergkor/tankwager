@@ -109,7 +109,11 @@ impl InviteStore
     fn remove_expired(&mut self, now: Instant)
     {
         self.invites.retain(|_, invite| {
-            invite.host_online() || now.duration_since(invite.last_seen) < LIFETIME
+            // The connection can end without `left`, so the countdown follows the waiting host.
+            if invite.host_online() {
+                invite.last_seen = now;
+            }
+            now.duration_since(invite.last_seen) < LIFETIME
         });
     }
 
@@ -119,12 +123,14 @@ impl InviteStore
     {
         self.remove_expired(now);
         let uid = host.player.user_data.id.clone();
-        self.invites.retain(|_, invite| invite.host_uid() != uid);
 
-        let from_address = self.invites.values().filter(|invite| invite.ip == ip).count();
-        if from_address >= MAX_PER_ADDRESS || self.invites.len() >= MAX_INVITES {
+        // The previous invitation does not count, and stays if this one is refused.
+        let others = self.invites.values().filter(|invite| invite.host_uid() != uid);
+        let from_address = others.clone().filter(|invite| invite.ip == ip).count();
+        if from_address >= MAX_PER_ADDRESS || others.count() >= MAX_INVITES {
             return None;
         }
+        self.invites.retain(|_, invite| invite.host_uid() != uid);
 
         let id = random_hex::<16>();
         let invite = Invite { host, listed, ip, notify: None, last_seen: now };
@@ -157,6 +163,7 @@ impl InviteStore
         let invite = self.invites.get_mut(id).filter(|invite| invite.host_uid() == uid)?;
         let (notify, games) = unbounded_channel();
         invite.notify = Some(notify);
+        invite.last_seen = now;
         Some(games)
     }
 
@@ -261,6 +268,44 @@ mod tests
         let almost = later + LIFETIME - Duration::from_secs(1);
         assert!(store.view(&id, None, almost).is_some());
         assert!(store.view(&id, None, later + LIFETIME).is_none());
+    }
+
+    #[test]
+    fn expiry_counts_from_when_the_host_leaves()
+    {
+        let (mut store, start) = (InviteStore::default(), Instant::now());
+        let id = create(&mut store, "host", true, start);
+        let games = store.wait(&id, "host", start).unwrap();
+        let later = start + LIFETIME * 2;
+        assert!(store.view(&id, None, later).is_some());
+
+        // The connection can end before anybody calls `left`.
+        drop(games);
+        let almost = later + LIFETIME - Duration::from_secs(60);
+        assert!(store.view(&id, None, almost).is_some());
+        assert!(store.view(&id, None, later + LIFETIME).is_none());
+    }
+
+    #[test]
+    fn a_failed_connection_still_counts_as_waiting()
+    {
+        let (mut store, start) = (InviteStore::default(), Instant::now());
+        let id = create(&mut store, "host", true, start);
+        let waited = start + LIFETIME - Duration::from_secs(1);
+        drop(store.wait(&id, "host", waited).unwrap());
+        assert!(store.view(&id, None, waited + LIFETIME - Duration::from_secs(1)).is_some());
+    }
+
+    #[test]
+    fn a_refused_invitation_keeps_the_previous_one()
+    {
+        let (mut store, now) = (InviteStore::default(), Instant::now());
+        let old = create(&mut store, "host", true, now);
+        for i in 0..MAX_PER_ADDRESS {
+            assert!(store.create(seat(&format!("guest:{i}")), false, "ip".to_string(), now).is_some());
+        }
+        assert!(store.create(seat("host"), true, "ip".to_string(), now).is_none());
+        assert!(store.view(&old, None, now).is_some());
     }
 
     #[test]
