@@ -144,15 +144,23 @@ fn try_link(pool: &Pool, current: &str, login: &Login) -> mysql::Result<LinkOutc
         return Ok(LinkOutcome::Conflict);
     }
 
-    // One account has only a wallet and the other only Google. Names and ELO need a wallet,
-    // so the Google one has nothing to lose.
-    let (keep, remove) = if mine.wallet.is_some() {
-        (mine, other)
-    } else {
-        (other, mine)
+    // One account has only a wallet and the other only Google. Locking the rows, or the gaps
+    // where they would be, stops either player from registering a name until this is done.
+    let registered: Vec<String> = tx.exec(
+        "SELECT id FROM USERS WHERE id IN (:mine, :other) FOR UPDATE",
+        params! { "mine" => &mine.uid, "other" => &other.uid },
+    )?;
+    let has_name = |account: &Account| registered.contains(&account.uid);
+    let keep_mine = match (has_name(&mine), has_name(&other)) {
+        // Each has a name and ELO of its own, and one would be lost.
+        (true, true) => return Ok(LinkOutcome::Conflict),
+        (false, false) => mine.wallet.is_some(),
+        (mine_has_name, _) => mine_has_name,
     };
+    let (keep, remove) = if keep_mine { (mine, other) } else { (other, mine) };
+
     tx.exec_drop(
-        "DELETE FROM ACCOUNTS WHERE uid = :uid AND wallet IS NULL",
+        "DELETE FROM ACCOUNTS WHERE uid = :uid",
         params! { "uid" => &remove.uid },
     )?;
     tx.exec_drop(
@@ -160,8 +168,12 @@ fn try_link(pool: &Pool, current: &str, login: &Login) -> mysql::Result<LinkOutc
         params! { "uid" => &remove.uid },
     )?;
     tx.exec_drop(
-        "UPDATE ACCOUNTS SET google_id = :google_id WHERE uid = :uid",
-        params! { "google_id" => remove.google_id, "uid" => &keep.uid },
+        "UPDATE ACCOUNTS SET wallet = :wallet, google_id = :google_id WHERE uid = :uid",
+        params! {
+            "wallet" => keep.wallet.or(remove.wallet),
+            "google_id" => keep.google_id.or(remove.google_id),
+            "uid" => &keep.uid,
+        },
     )?;
     tx.commit()?;
     Ok(LinkOutcome::Linked(keep.uid))
@@ -294,6 +306,47 @@ mod tests
             });
             let linked = outcomes.iter().filter(|o| matches!(o, Linked(_))).count();
             assert_eq!(linked, 1, "{outcomes:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the local MySQL container"]
+    fn the_registered_account_survives_and_two_conflict()
+    {
+        let pool = test_pool();
+        let register =
+            |uid: &str| assert!(DatabaseContext::register_name(&pool, uid, &random_hex::<6>()).unwrap());
+
+        for current_is_google in [true, false] {
+            for (wallet_named, google_named) in [(false, false), (true, false), (false, true), (true, true)] {
+                let (wallet, google) = (wallet(), google());
+                let wallet_uid = log_in(&pool, &wallet).unwrap();
+                let google_uid = log_in(&pool, &google).unwrap();
+                if wallet_named {
+                    register(&wallet_uid);
+                }
+                if google_named {
+                    register(&google_uid);
+                }
+
+                let outcome = if current_is_google {
+                    link(&pool, &google_uid, &wallet)
+                } else {
+                    link(&pool, &wallet_uid, &google)
+                }
+                .unwrap();
+
+                if wallet_named && google_named {
+                    assert_eq!(outcome, Conflict);
+                    assert_eq!(log_in(&pool, &wallet).unwrap(), wallet_uid);
+                    assert_eq!(log_in(&pool, &google).unwrap(), google_uid);
+                } else {
+                    let kept = if google_named { &google_uid } else { &wallet_uid };
+                    assert_eq!(outcome, Linked(kept.clone()));
+                    assert_eq!(log_in(&pool, &wallet).unwrap(), *kept);
+                    assert_eq!(log_in(&pool, &google).unwrap(), *kept);
+                }
+            }
         }
     }
 }
