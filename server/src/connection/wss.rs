@@ -220,57 +220,23 @@ pub async fn incoming_1v1_connection(
 
         let mut stream = SwiftStream::from_bytes(BytesMut::from(&bin[..]), 0);
 
-        for i in 0..6 {
-            if let Ok(identity) = stream.read_u8() {
-                let identity_id: EntityIdentityIds = if let Ok(id) = identity.try_into() {
-                    id
-                } else {
+        for tank in tanks.iter_mut() {
+            let mut choice = [0; 1 + UpgradeStats::COUNT];
+            for byte in choice.iter_mut() {
+                let Ok(value) = stream.read_u8() else {
                     continue 'block;
                 };
-                let identity: EntityIdentity = if let Ok(id) = identity_id.try_into() {
-                    id
-                } else {
-                    continue 'block;
-                };
-                if identity.category == TankCategories::Illegal {
-                    continue 'block;
-                }
-
-                let mut build = [0; UpgradeStats::COUNT];
-
-                for j in 0..UpgradeStats::COUNT {
-                    if let Ok(stat) = stream.read_u8() {
-                        if stat > identity.max_stat_investments[j as usize] {
-                            continue 'block;
-                        } else {
-                            build[j as usize] = stat;
-                        }
-                    } else {
-                        continue 'block;
-                    }
-                }
-
-                if build.iter().sum::<u8>() > 33 {
-                    continue 'block;
-                }
-
-                tanks[i as usize] = TankInfo {
-                    identity: identity_id,
-                    build,
-                };
-            } else {
-                continue 'block;
+                *byte = value;
             }
+            let Some(parsed) = TankInfo::parse(choice[0], &choice[1..]) else {
+                continue 'block;
+            };
+            *tank = parsed;
         }
 
         full_server.ws_server.ranked_requests.insert(
             uid.clone(),
-            RankedRequest {
-                tanks,
-                identity_idx: 0,
-                score_1v1: 0,
-                user_data: user_data.clone().unwrap(),
-            },
+            RankedRequest::new(tanks, user_data.clone().unwrap()),
         );
     }
 

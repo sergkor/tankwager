@@ -216,8 +216,23 @@ pub struct GameServer
     pub arena_state: ArenaState,
     /// The player count in the server.
     pub player_count: u32,
+    /// Whether 1v1 rounds change ELO.
+    pub rated: bool,
 
     bots: Vec<PrivilegeLevel>,
+}
+
+/// The ratings of a round's winner and loser afterwards. Unrated rounds change nothing.
+fn rate_round(
+    rated: bool,
+    winner: &Glicko2Rating,
+    loser: &Glicko2Rating,
+) -> (Glicko2Rating, Glicko2Rating)
+{
+    if !rated {
+        return (*winner, *loser);
+    }
+    glicko2(winner, loser, &skillratings::Outcomes::WIN, &Glicko2Config::new())
 }
 
 impl GameServer
@@ -244,6 +259,7 @@ impl GameServer
             lms_last_init: 0,
             arena_state: ArenaState::Open,
             player_count: 0,
+            rated: true,
             bots,
         }
     }
@@ -580,11 +596,12 @@ impl GameServer
     pub fn tick(&mut self, ws_server: &mut WebSocketServer)
     {
         self.ticks += 1;
+        let rated = self.rated;
 
         match self.arena_state {
             ArenaState::Closing(tick) => {
                 if tick == self.ticks {
-                    if let GameMode::Ranked(map) = &mut self.config.game_mode {
+                    if rated && let GameMode::Ranked(map) = &mut self.config.game_mode {
                         for request in map.values() {
                             if let Err(e) = ws_server.db.save_elo(&request.user_data) {
                                 crate::error!("Could not save ELO: {}", e);
@@ -816,17 +833,12 @@ impl GameServer
                     let player_one = map.get_mut(&win_uid).unwrap().user_data.elo[win_category_idx];
                     let player_two =
                         map.get_mut(&loss_uid).unwrap().user_data.elo[loss_category_idx];
-                    let config = Glicko2Config::new();
 
                     let old_player_one = player_one.rating;
                     let old_player_two = player_two.rating;
 
-                    let (new_player_one, new_player_two) = glicko2(
-                        &player_one,
-                        &player_two,
-                        &skillratings::Outcomes::WIN,
-                        &config,
-                    );
+                    let (new_player_one, new_player_two) =
+                        rate_round(rated, &player_one, &player_two);
 
                     map.get_mut(&win_uid).unwrap().user_data.elo[win_category_idx] = new_player_one;
                     map.get_mut(&win_uid).unwrap().score_1v1 = t.score_1v1 as i32;
@@ -901,12 +913,7 @@ impl GameServer
                     let player_two = map.get_mut(&loss_uid).unwrap().user_data.elo
                         [real_loss_identity.category.clone() as usize];
 
-                    let (np1, np2) = glicko2(
-                        &player_one,
-                        &player_two,
-                        &skillratings::Outcomes::WIN,
-                        &Glicko2Config::new(),
-                    );
+                    let (np1, np2) = rate_round(rated, &player_one, &player_two);
                     map.get_mut(&win_uid).unwrap().user_data.elo
                         [t.base_entity.identity.category.clone() as usize] = np1;
                     map.get_mut(&loss_uid).unwrap().user_data.elo
@@ -956,17 +963,11 @@ impl GameServer
         {
             let player_one = map.get_mut(&win_uid).unwrap().user_data.elo[win_category_idx];
             let player_two = map.get_mut(&loss_uid).unwrap().user_data.elo[loss_category_idx];
-            let config = Glicko2Config::new();
 
             let old_player_one = player_one.rating;
             let old_player_two = player_two.rating;
 
-            let (new_player_one, new_player_two) = glicko2(
-                &player_one,
-                &player_two,
-                &skillratings::Outcomes::WIN,
-                &config,
-            );
+            let (new_player_one, new_player_two) = rate_round(rated, &player_one, &player_two);
 
             map.get_mut(&win_uid).unwrap().user_data.elo[win_category_idx] = new_player_one;
             map.get_mut(&loss_uid).unwrap().user_data.elo[loss_category_idx] = new_player_two;
@@ -1619,5 +1620,36 @@ mod tests
             tick(&mut game, &mut ws_server);
         }
         assert!(living_bots(&game).is_empty());
+    }
+
+    #[test]
+    #[ignore = "needs the local MySQL container"]
+    fn only_rated_rounds_change_elo()
+    {
+        use crate::server::{
+            match_server,
+            tests::test_player,
+        };
+
+        for rated in [true, false] {
+            let mut ws_server = ws_server();
+            let mut game = match_server([test_player("a"), test_player("b")], rated);
+            let ids = ["a", "b"].map(|uid| {
+                game.add_player(None, -1, String::new(), String::new(), uid.to_string())
+            });
+            for (id, alive) in ids.into_iter().zip([true, false]) {
+                if let GenericEntity::Tank(t) = &mut *game.entities[&id].borrow_mut() {
+                    t.is_in_1v1 = true;
+                    t.base_entity.alive = alive;
+                }
+            }
+            tick(&mut game, &mut ws_server);
+
+            let GameMode::Ranked(players) = &game.config.game_mode else { panic!() };
+            assert_eq!(players["a"].score_1v1, 1);
+            assert_eq!(players["b"].identity_idx, 1);
+            assert_eq!(players["a"].elo() > 1500.0, rated);
+            assert_eq!(players["b"].elo() < 1500.0, rated);
+        }
     }
 }

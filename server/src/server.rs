@@ -173,6 +173,70 @@ pub struct RankedRequest
     pub user_data: UserData,
 }
 
+impl TankInfo
+{
+    /// Checks a tank and build chosen by a player.
+    pub fn parse(identity: u8, build: &[u8]) -> Option<TankInfo>
+    {
+        let id: EntityIdentityIds = identity.try_into().ok()?;
+        let identity: EntityIdentity = id.try_into().ok()?;
+        let build: [u8; UpgradeStats::COUNT] = build.try_into().ok()?;
+
+        let within_limits = build
+            .iter()
+            .zip(identity.max_stat_investments)
+            .all(|(stat, max)| *stat <= max);
+        let points: u32 = build.iter().map(|stat| *stat as u32).sum();
+        let legal = identity.category != TankCategories::Illegal && within_limits && points <= 33;
+        legal.then_some(TankInfo { identity: id, build })
+    }
+}
+
+impl RankedRequest
+{
+    pub fn new(tanks: [TankInfo; 6], user_data: UserData) -> Self
+    {
+        RankedRequest {
+            tanks,
+            score_1v1: 0,
+            identity_idx: 0,
+            user_data,
+        }
+    }
+
+    /// The player's average rating over the categories of their chosen tanks.
+    pub fn elo(&self) -> f64
+    {
+        let rating = |tank: &TankInfo| {
+            let identity: EntityIdentity = tank.identity.try_into().unwrap();
+            self.user_data.elo[identity.category as usize].rating
+        };
+        self.tanks.iter().map(rating).sum::<f64>() / self.tanks.len() as f64
+    }
+}
+
+/// Creates the arena for a 1v1. Only rated games change ELO.
+pub fn match_server(players: [RankedRequest; 2], rated: bool) -> GameServer
+{
+    let players: HashMap<String, RankedRequest> = players
+        .into_iter()
+        .map(|player| (player.user_data.id.clone(), player))
+        .collect();
+    let config = GameServerConfig {
+        arena_size: 2500.0,
+        wanted_shape_count: 0,
+        disabled_flags: vec![Inputs::LevelUp, Inputs::SwitchTank, Inputs::GodMode],
+        private: true,
+        max_players: 2,
+        allowed_uids: players.keys().cloned().collect(),
+        game_mode: GameMode::Ranked(players),
+        bot_count: 0,
+    };
+    let mut game_server = GameServer::new(config, None);
+    game_server.rated = rated;
+    game_server
+}
+
 /// A struct representing the WebSocket Server.
 pub struct WebSocketServer
 {
@@ -238,12 +302,7 @@ impl WebSocketServer
                 continue;
             }
 
-            let mut avg_elo = 0.0;
-            for tank in request.tanks.iter() {
-                let entity_identity: EntityIdentity = tank.identity.try_into().unwrap();
-                avg_elo += request.user_data.elo[entity_identity.category as usize].rating;
-            }
-            avg_elo /= 6.0;
+            let avg_elo = request.elo();
 
             let (mut other_uid, mut other_elo) = (String::new(), 0.0);
 
@@ -262,31 +321,16 @@ impl WebSocketServer
             }
 
             if other_elo != 0.0 {
-                let mut map = HashMap::new();
-                map.insert(uid.clone(), request.clone());
-                map.insert(
-                    other_uid.clone(),
+                let players = [
+                    request.clone(),
                     self.ranked_requests.get(&other_uid).unwrap().clone(),
-                );
+                ];
 
                 deletions.push(uid.clone());
                 deletions.push(other_uid.clone());
 
                 let id = randstr!(16);
-
-                let config = GameServerConfig {
-                    arena_size: 2500.0,
-                    wanted_shape_count: 0,
-                    disabled_flags: vec![Inputs::LevelUp, Inputs::SwitchTank, Inputs::GodMode],
-                    game_mode: GameMode::Ranked(map),
-                    private: true,
-                    max_players: 2,
-                    allowed_uids: vec![uid.clone(), other_uid.clone()],
-                    bot_count: 0,
-                };
-
-                let mut game_server = GameServer::new(config, None);
-                game_servers.insert(id.clone(), game_server);
+                game_servers.insert(id.clone(), match_server(players, true));
 
                 let mut ranked_clients = self.ranked_clients.lock().await;
                 {
@@ -967,6 +1011,31 @@ pub mod tests
         let mut game_server = GameServer::new(config, Some(host.to_string()));
         game_server.host_ip = host_ip.map(str::to_string);
         game_server
+    }
+
+    /// A player with six basic tanks.
+    pub fn test_player(uid: &str) -> RankedRequest
+    {
+        let tank = TankInfo::parse(EntityIdentityIds::BasicTank as u8, &[0; 9]).unwrap();
+        let user_data = UserData {
+            id: uid.to_string(),
+            name: uid.to_string(),
+            elo: [Glicko2Rating::default(); TankCategories::COUNT - 1],
+        };
+        RankedRequest::new([tank; 6], user_data)
+    }
+
+    #[test]
+    fn illegal_tanks_and_builds_are_refused()
+    {
+        let basic = EntityIdentityIds::BasicTank as u8;
+        assert!(TankInfo::parse(basic, &[7, 7, 7, 7, 5, 0, 0, 0, 0]).is_some());
+        assert!(TankInfo::parse(basic, &[7, 7, 7, 7, 6, 0, 0, 0, 0]).is_none(), "34 points");
+        assert!(TankInfo::parse(basic, &[255; 9]).is_none());
+        assert!(TankInfo::parse(basic, &[0; 8]).is_none());
+        assert!(TankInfo::parse(EntityIdentityIds::Square as u8, &[0; 9]).is_none());
+        assert!(TankInfo::parse(255, &[0; 9]).is_none());
+        assert_eq!(test_player("a").elo(), 1500.0);
     }
 
     #[test]
