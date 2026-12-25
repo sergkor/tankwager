@@ -1453,7 +1453,7 @@ export default class Canvas
         this.write_text(`Kills:`, screen_width / 2 - 90, screen_height / 2 + 20, 24, "#FFFFFF", 3, "#000000", true);
         this.write_text(`Time Alive:`, screen_width / 2 - 125, screen_height / 2 + 50, 24, "#FFFFFF", 3, "#000000", true);
 
-        let ranked = this.client.tankwager_connection.is_ranked;
+        let ranked = this.client.tankwager_connection.is_ranked && this.client.tankwager_connection.is_rated;
         if (ranked)
         {
             this.write_text("Your ELO:", screen_width / 2 - 120, screen_height / 2 + 100, 24, "#FFFFFF", 3, "#000000", true);

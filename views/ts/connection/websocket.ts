@@ -74,6 +74,12 @@ export default class WebSocketManager
         return this.client.tankwager_elements.get_query_variable(window.location.hash.split("?")[1], "ranked") == "true";
     }
 
+    /** Whether the current 1v1 changes ELO. */
+    public get is_rated()
+    {
+        return this.client.tankwager_elements.get_query_variable(window.location.hash.split("?")[1], "rated") != "false";
+    }
+
     public get is_host()
     {
         const uid = session.player_id();
@@ -154,7 +160,7 @@ export default class WebSocketManager
         this.client.tankwager_elements.connect_elements.style.display = "block";
         this.client.tankwager_elements.disconnect_elements.style.display = "none";
         
-        if (this.tankwager_connection?.url.includes("/1v1?"))
+        if (this.tankwager_connection?.url.includes("/1v1"))
         {
 
         }
@@ -201,34 +207,12 @@ export default class WebSocketManager
     /** The event listener for when the connection is closed. */
     public on_close(event: CloseEvent, unexpected = true): void
     {
-        if (event.code === 4069 && this.tankwager_connection?.url)
-        {
-            const id = event.reason;
-            const url = (this.tankwager_connection.url.includes("wss") ? "wss://" : "ws://") +
-                this.tankwager_connection.url.replace("wss://", "").replace("ws://", "").split("/1v1")[0] + `/scoring?id=${id}`;
+        const is_invite = this.tankwager_connection?.url.includes("/1v1/invite");
+        // Closes the host's waiting dialog, whatever the reason.
+        /** @ts-ignore */
+        if (is_invite) window.Swal.close();
 
-            this.client.tankwager_elements.team.innerText = "Match found!";
-            this.client.tankwager_elements.menu_scoring.style.display = "none";
-            this.client.tankwager_elements.menu_1v1.style.display = "block";
-            this.client.tankwager_elements.scoring.classList.remove("selected");
-            this.client.tankwager_elements.play_button.classList.remove("disabled");
-            this.client.tankwager_elements.play_button.innerText = "Play";
-            this.client.tankwager_elements.ranked.classList.add("selected");
-
-            window.location.hash = id;
-            let region = "";
-            for (const key of Object.keys(SERVER_URLS))
-            {
-                if (this.tankwager_connection.url.includes(SERVER_URLS[key]))
-                {
-                    region = key;
-                    break;
-                }
-            }
-            window.location.hash = id + `?region=${region}&ranked=true`;
-
-            this.reconnect(url);
-        }
+        if (event.code === 4069) this.enter_match(event.reason, !is_invite);
         else if (unexpected)
         {
             if (this.should_reconnect) {
@@ -245,6 +229,23 @@ export default class WebSocketManager
         // this.failed = true;
         // this.notify_failed();
     };
+
+    /** Joins the game server of a 1v1. */
+    public enter_match(id: string, rated: boolean): void
+    {
+        const elements = this.client.tankwager_elements;
+        elements.team.innerText = "Match found!";
+        elements.menu_scoring.style.display = "none";
+        elements.menu_1v1.style.display = "block";
+        elements.scoring.classList.remove("selected");
+        elements.play_button.classList.remove("disabled");
+        elements.play_button.innerText = "Play";
+        elements.ranked.classList.add("selected");
+        if (!elements.textbox.value) elements.textbox.value = session.current_user()?.name || "Guest";
+
+        window.location.hash = `${id}?region=${this.preferred_region}&ranked=true&rated=${rated}`;
+        this.reconnect(`${SERVER_URLS[this.preferred_region]}/scoring?id=${id}`);
+    }
 
     /** Notifies the client that the connection has been broken. */
     private notify_disconnected(reason: string): void
@@ -280,6 +281,8 @@ export default class WebSocketManager
     {
         if (this.tankwager_connection?.readyState === 1)
         {
+            // Otherwise a late close event of the old connection hides the new one.
+            this.tankwager_connection.onclose = null;
             this.tankwager_connection?.close();
         }
         

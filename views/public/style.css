@@ -567,6 +567,49 @@ li::before
     color: #D36827 !important;
 }
 
+#invite-bar, .invite-entry
+{
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    width: 95%;
+    margin-bottom: 5px;
+}
+
+#invites
+{
+    max-height: 120px;
+    overflow-y: auto;
+}
+
+#invite-player, .invite-entry button
+{
+    background-color: #42F15C;
+    border-radius: 5px;
+    font-size: 16px;
+    padding: 8px 16px;
+    border: 3px solid rgba(0, 0, 0, 0.3);
+}
+
+/* Phones held sideways: the invitations would otherwise push the menu off the screen. */
+@media (width > 768px) and (height <= 560px)
+{
+    #server-container:has([id="1v1"].selected)
+    {
+        transform: translate(-50%, -50%) scale(0.75);
+    }
+
+    #invites
+    {
+        max-height: 48px;
+    }
+
+    .swal2-popup .swal2-icon
+    {
+        zoom: 0.6;
+    }
+}
+
 #set, .teambox
 {
     position: relative;

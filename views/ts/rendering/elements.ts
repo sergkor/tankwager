@@ -12,6 +12,7 @@ import connect_wallet from "../auth/wallet";
 import Colour from "../utils/color";
 import { TANK_DEFS } from "../const/tankdefs";
 import SwiftStream from "../connection/stream";
+import InviteMenu from "./invites";
 import { constrain, normalise_angle, sleep } from "../utils/functions";
 
 /** A representation of the HTML elements created. */
@@ -169,10 +170,13 @@ export default class Elements
 
     /** The client using these elements. */
     public readonly client: Client;
+    /** The invitations to free 1v1 games. */
+    public readonly invites: InviteMenu;
 
     public constructor(client: Client)
     {
         this.client = client;
+        this.invites = new InviteMenu(this.client);
 
         document.getElementById("notice")!.style.display = localStorage.notice === undefined ? "block" : "none";
         document.getElementById("notice-close")!.addEventListener("click", () =>
@@ -2261,6 +2265,14 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
 
             if (window.location.hash)
             {
+                const invite = window.location.hash.match(/^#invite=([0-9a-f]+)$/);
+                if (invite)
+                {
+                    clearInterval(interval);
+                    this.invites.open(invite[1]);
+                    return;
+                }
+
                 const id = window.location.hash.slice(1).split("?")[0];
 
                 const span = document.createElement("span");
@@ -2784,5 +2796,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         this.ranked.classList.add("selected");
         this.menu_scoring.style.display = "none";
         this.menu_1v1.style.display = "block";
+
+        this.invites.refresh();
     }
 };

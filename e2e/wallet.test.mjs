@@ -385,6 +385,68 @@ describe("wallet login", { concurrency: 3 }, () =>
         assert.ok(await changed(0), "the winner's ELO did not change");
         assert.ok(await changed(1), "the loser's ELO did not change");
     });
+
+    it("lets two guests play a free game through a link", { timeout: 60_000 }, async () =>
+    {
+        const host = await open({ wallet: null });
+        await open_1v1(host.page);
+        await host.page.fill("#name", "host");
+        await host.page.click("#invite-player");
+        await host.page.click(".swal2-confirm");
+        await host.page.getByText("Waiting for an opponent").waitFor();
+        const link = await host.page.locator(".swal2-input").inputValue();
+        assert.match(link, /#invite=[0-9a-f]{32}$/);
+
+        // It was not listed, and reloading does not lose it.
+        const id = link.split("=")[1];
+        assert.ok(!(await (await fetch(`${SERVER}/invites`)).json()).some(invite => invite.id === id));
+        await host.page.reload();
+        await host.page.getByText("Waiting for an opponent").waitFor();
+
+        const guest = await open({ wallet: null });
+        await guest.page.goto(link);
+        await guest.page.reload();
+        await guest.page.getByText("host invites you to a free 1v1").waitFor();
+        await guest.page.click(".swal2-confirm");
+        // Closed only now: under the dialog, this click would hit the backdrop and decline.
+        await guest.page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
+
+        for (const { page, log } of [host, guest])
+        {
+            await page.getByText("Match found!").waitFor({ timeout: 20_000 });
+            await page.waitForTimeout(1_000);
+            await spawn(page, "player");
+            assert.ok(await page.locator("#ready-checkbox").isVisible());
+            assert.match(page.url(), /ranked=true&rated=false/);
+            assert.deepEqual(log.errors, []);
+        }
+
+        const late = await open({ wallet: null });
+        await late.page.goto(link);
+        await late.page.reload();
+        await late.page.getByText("This invitation was already accepted, or it has expired.").waitFor();
+    });
+
+    it("lists public games and removes cancelled ones", async () =>
+    {
+        const host = await log_in();
+        await open_1v1(host.page);
+        await host.page.click("#invite-player");
+        await host.page.locator(".swal2-checkbox input").check({ force: true });
+        await host.page.click(".swal2-confirm");
+        await host.page.getByText("Waiting for an opponent").waitFor();
+
+        const guest = await open({ wallet: null });
+        await open_1v1(guest.page);
+        const entry = guest.page.locator(".invite-entry", { hasText: host.name });
+        await entry.waitFor();
+        assert.match(await entry.innerText(), /1500 ELO/);
+
+        await host.page.click(".swal2-cancel");
+        await entry.waitFor({ state: "detached", timeout: 10_000 });
+        await host.page.locator("#server-entry.selected").waitFor({ state: "attached" });
+        assert.deepEqual([...host.log.errors, ...guest.log.errors], []);
+    });
 });
 
 describe("spectator mode", { concurrency: 2 }, () =>
