@@ -88,7 +88,7 @@ use crate::{
             parse_origins,
             require_origin,
         },
-        require_wallet,
+        require_session,
         session,
         AuthState,
     },
@@ -364,7 +364,7 @@ async fn connect_1v1_client(
     let uri = req.uri().to_string();
     let id = query.0.id;
 
-    let uid = match require_wallet(&auth, &headers).await {
+    let uid = match require_session(&auth, &headers).await {
         Ok(uid) => uid,
         Err(refusal) => return refusal.into_response(),
     };
@@ -566,7 +566,7 @@ impl Server
                 {
                     let private = params.get("private").unwrap_or(&false);
 
-                    let uid = match require_wallet(&auth, &headers).await
+                    let uid = match require_session(&auth, &headers).await
                     {
                         Ok(uid) => uid,
                         Err((status, message)) =>
@@ -690,7 +690,7 @@ impl Server
                             .unwrap();
                     }
 
-                    let uid = match require_wallet(&auth, &headers).await
+                    let uid = match require_session(&auth, &headers).await
                     {
                         Ok(uid) => uid,
                         Err((status, message)) =>

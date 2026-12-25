@@ -17,6 +17,7 @@ use session::Session;
 pub mod account;
 pub mod challenge;
 pub mod google;
+pub mod guest;
 pub mod request;
 pub mod routes;
 pub mod session;
@@ -74,16 +75,39 @@ pub async fn current_session(
     }
 }
 
-/// The player ID of the request's session. Fails unless the player has linked a wallet.
-pub async fn require_wallet(
+/// Somebody who plays: a logged-in player or a guest.
+pub struct Player
+{
+    pub uid: String,
+    /// The `Set-Cookie` value to send if the guest is new.
+    pub cookie: Option<String>,
+}
+
+/// The request's player. Gives browsers without a login or guest ID a new guest ID.
+pub async fn player_or_guest(
+    auth: &Arc<AuthState>,
+    headers: &HeaderMap,
+) -> Result<Player, StatusCode>
+{
+    if let Some(session) = current_session(auth, headers).await? {
+        return Ok(Player { uid: session.uid, cookie: None });
+    }
+    if let Some(uid) = guest::id_from(headers) {
+        return Ok(Player { uid, cookie: None });
+    }
+    let (uid, cookie) = guest::issue(auth.secure);
+    Ok(Player { uid, cookie: Some(cookie) })
+}
+
+/// The player ID of the request's session. Fails for guests.
+pub async fn require_session(
     auth: &Arc<AuthState>,
     headers: &HeaderMap,
 ) -> Result<String, (StatusCode, &'static str)>
 {
     match current_session(auth, headers).await {
-        Ok(Some(session)) if session.has_wallet => Ok(session.uid),
-        Ok(Some(_)) => Err((StatusCode::FORBIDDEN, "Connect a wallet to unlock this.")),
-        Ok(None) => Err((StatusCode::UNAUTHORIZED, "Connect a wallet to unlock this.")),
+        Ok(Some(session)) => Ok(session.uid),
+        Ok(None) => Err((StatusCode::UNAUTHORIZED, "Sign in to unlock this.")),
         Err(status) => Err((status, "Something went wrong. Please try again.")),
     }
 }

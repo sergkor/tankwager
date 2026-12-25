@@ -35,6 +35,7 @@ use super::{
     },
     blocking,
     current_session,
+    guest,
     request::allowed_origin,
     session::{
         self,
@@ -83,6 +84,8 @@ struct GoogleRequest
 struct ConfigResponse
 {
     google_client_id: Option<String>,
+    /// The browser's guest ID, or `None` if it does not have one yet.
+    guest_id: Option<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -169,10 +172,14 @@ async fn finish(
     Ok(([(SET_COOKIE, cookie)], Json(user)).into_response())
 }
 
-async fn config(Extension(auth): Extension<Arc<AuthState>>) -> Json<ConfigResponse>
+async fn config(
+    Extension(auth): Extension<Arc<AuthState>>,
+    headers: HeaderMap,
+) -> Json<ConfigResponse>
 {
     Json(ConfigResponse {
         google_client_id: auth.google.as_ref().map(|google| google.client_id.clone()),
+        guest_id: guest::id_from(&headers),
     })
 }
 
@@ -279,9 +286,10 @@ mod tests
                 google_token,
                 test_google,
             },
+            player_or_guest,
             random_hex,
             request::require_origin,
-            require_wallet,
+            require_session,
             signature::tests::sign,
         },
         connection::apis::tests::test_pool,
@@ -472,7 +480,7 @@ mod tests
 
     #[tokio::test]
     #[ignore = "needs the local MySQL container"]
-    async fn only_players_with_a_wallet_are_unlocked()
+    async fn any_login_is_enough_and_guests_get_an_identity()
     {
         let auth = Arc::new(AuthState {
             pool: test_pool(),
@@ -481,19 +489,26 @@ mod tests
             challenges: Default::default(),
             google: None,
         });
-        let logins = [
-            (Login::Google(random_hex::<10>()), Some(StatusCode::FORBIDDEN)),
-            (Login::Wallet(format!("0x{}", random_hex::<20>())), None),
-        ];
         let mut headers = HeaderMap::new();
-        let guest = require_wallet(&auth, &headers).await;
-        assert_eq!(guest.unwrap_err().0, StatusCode::UNAUTHORIZED);
-        for (login, refused) in logins {
+        let refused = require_session(&auth, &headers).await;
+        assert_eq!(refused.unwrap_err().0, StatusCode::UNAUTHORIZED);
+
+        let guest = player_or_guest(&auth, &headers).await.unwrap();
+        let guest_cookie = guest.cookie.unwrap().split(';').next().unwrap().to_string();
+        headers.insert("cookie", guest_cookie.parse().unwrap());
+        let again = player_or_guest(&auth, &headers).await.unwrap();
+        assert_eq!((again.uid, again.cookie), (guest.uid, None));
+        assert!(require_session(&auth, &headers).await.is_err());
+
+        for login in [
+            Login::Google(random_hex::<10>()),
+            Login::Wallet(format!("0x{}", random_hex::<20>())),
+        ] {
             let uid = account::log_in(&auth.pool, &login).unwrap();
             let token = session::create_session(&auth.pool, &uid, 60).unwrap();
-            headers.insert("cookie", format!("session={token}").parse().unwrap());
-            let result = require_wallet(&auth, &headers).await;
-            assert_eq!(result.err().map(|(status, _)| status), refused);
+            headers.insert("cookie", format!("{guest_cookie}; session={token}").parse().unwrap());
+            assert_eq!(require_session(&auth, &headers).await.unwrap(), uid);
+            assert_eq!(player_or_guest(&auth, &headers).await.unwrap().uid, uid);
         }
     }
 
@@ -510,7 +525,7 @@ mod tests
         });
         let app = router().layer(from_fn(require_origin)).layer(Extension(auth));
         let (_, _, config) = send(&app, "GET", "/auth/config", ORIGIN, "", json!({})).await;
-        assert_eq!(config, json!({ "google_client_id": null }));
+        assert_eq!(config, json!({ "google_client_id": null, "guest_id": null }));
         let (status, ..) = send(&app, "POST", "/auth/google/nonce", ORIGIN, "", json!({})).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }

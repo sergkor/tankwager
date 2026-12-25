@@ -23,7 +23,7 @@ pub const SESSION_LIFETIME: i64 = 604_800;
 pub struct Session
 {
     pub uid: String,
-    /// Players without a wallet can only play in the arena.
+    /// Whether the player has linked a wallet.
     pub has_wallet: bool,
 }
 
@@ -81,15 +81,21 @@ pub fn purge_expired(pool: &Pool) -> mysql::Result<()>
         .query_drop("DELETE FROM SESSIONS WHERE expires_at <= UTC_TIMESTAMP()")
 }
 
-/// Builds the `Set-Cookie` value. An empty token with a zero lifetime clears the cookie.
-pub fn cookie(token: &str, lifetime: i64, secure: bool) -> String
+/// Builds a `Set-Cookie` value. An empty token with a zero lifetime clears the cookie.
+pub fn build_cookie(name: &str, token: &str, lifetime: i64, secure: bool) -> String
 {
     let secure = if secure { "; Secure" } else { "" };
-    format!("{COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={lifetime}{secure}")
+    format!("{name}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={lifetime}{secure}")
 }
 
-/// Reads the session token from a request's cookies.
-pub fn token_from(headers: &HeaderMap) -> Option<String>
+/// Builds the `Set-Cookie` value of a session.
+pub fn cookie(token: &str, lifetime: i64, secure: bool) -> String
+{
+    build_cookie(COOKIE_NAME, token, lifetime, secure)
+}
+
+/// Reads one cookie of a request. Empty values count as missing.
+pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String>
 {
     headers
         .get_all(COOKIE)
@@ -97,8 +103,14 @@ pub fn token_from(headers: &HeaderMap) -> Option<String>
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, value)| *name == COOKIE_NAME && !value.is_empty())
+        .find(|(key, value)| *key == name && !value.is_empty())
         .map(|(_, value)| value.to_string())
+}
+
+/// Reads the session token from a request's cookies.
+pub fn token_from(headers: &HeaderMap) -> Option<String>
+{
+    cookie_value(headers, COOKIE_NAME)
 }
 
 #[cfg(test)]
