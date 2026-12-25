@@ -40,6 +40,7 @@ use hyper::{
     header::{
         HeaderValue,
         CONTENT_TYPE,
+        SET_COOKIE,
     },
     HeaderMap,
     Method,
@@ -82,7 +83,9 @@ use crate::{
             self,
             Google,
         },
+        guest,
         optional_setting,
+        player_or_guest,
         request::{
             client_ip,
             parse_origins,
@@ -388,9 +391,9 @@ async fn connect_scoring_client(
     let uri = req.uri().to_string();
     let id = query.0.id;
 
-    let (uid, has_wallet) = match current_session(&auth, &headers).await {
-        Ok(Some(session)) => (session.uid, session.has_wallet),
-        Ok(None) => (String::new(), false),
+    let mut uid = match current_session(&auth, &headers).await {
+        Ok(Some(session)) => session.uid,
+        Ok(None) => String::new(),
         Err(status) => return status.into_response(),
     };
 
@@ -407,14 +410,12 @@ async fn connect_scoring_client(
         if let Some(game_server) = full_server.game_servers.get_mut(&id.to_string()) {
             let max_player_count = game_server.config.max_players as usize;
 
-            // Sandboxes have a host; the arena does not. Ranked matches check their players below.
-            if game_server.host_uid.is_some() && !has_wallet {
-                let status = if uid.is_empty() {
-                    StatusCode::UNAUTHORIZED
-                } else {
-                    StatusCode::FORBIDDEN
-                };
-                return (status, "Connect a wallet to unlock this.").into_response();
+            // Guests need their ID to host a sandbox or take a 1v1 seat. In the arena they stay
+            // anonymous, so that one browser can play in several tabs.
+            let is_arena =
+                game_server.host_uid.is_none() && game_server.config.allowed_uids.is_empty();
+            if uid.is_empty() && !is_arena {
+                uid = guest::id_from(&headers).unwrap_or_default();
             }
 
             if game_server.player_count >= max_player_count as u32 {
@@ -463,6 +464,24 @@ async fn connect_scoring_client(
     ws.on_upgrade(move |socket| {
         wss::incoming_scoring_connection(socket, server.clone(), id, addr, game_server_key, uid)
     })
+}
+
+/// Why a player cannot host another sandbox, or `None` if they can.
+fn hosting_refusal(
+    game_servers: &HashMap<String, GameServer>,
+    uid: &str,
+    ip: &str,
+) -> Option<&'static str>
+{
+    let hosts = |game_server: &GameServer| game_server.host_uid.as_deref() == Some(uid);
+    if game_servers.values().any(hosts) {
+        return Some("You are already hosting another sandbox.");
+    }
+    let same_address = |game_server: &GameServer| game_server.host_ip.as_deref() == Some(ip);
+    if guest::is_guest(uid) && game_servers.values().any(same_address) {
+        return Some("A guest on your network is already hosting a sandbox. Sign in to host another.");
+    }
+    None
 }
 
 impl Server
@@ -558,6 +577,7 @@ impl Server
                 }))
                 .route("/create_server", axum::routing::post(move
                 |
+                    ConnectInfo(addr): ConnectInfo<SocketAddr>,
                     headers: HeaderMap,
                     Extension(auth): Extension<Arc<AuthState>>,
                     Query(params): Query<HashMap<String, bool>>,
@@ -566,29 +586,28 @@ impl Server
                 {
                     let private = params.get("private").unwrap_or(&false);
 
-                    let uid = match require_session(&auth, &headers).await
+                    let player = match player_or_guest(&auth, &headers).await
                     {
-                        Ok(uid) => uid,
-                        Err((status, message)) =>
+                        Ok(player) => player,
+                        Err(status) =>
                         {
                             return Response::builder()
                                 .status(status)
-                                .body(message.to_string())
+                                .body("Something went wrong. Please try again.".to_string())
                                 .unwrap();
                         }
                     };
+                    let uid = player.uid;
+                    let ip = client_ip(addr.ip(), &headers, PRODUCTION);
 
                     let mut full_server = server.lock_with_timeout().await;
 
-                    for (id, game_server) in full_server.game_servers.iter()
+                    if let Some(refusal) = hosting_refusal(&full_server.game_servers, &uid, &ip)
                     {
-                        if let Some(host) = &game_server.host_uid && uid == *host
-                        {
-                            return Response::builder()
-                                .status(StatusCode::BAD_REQUEST)
-                                .body("You are already hosting another sandbox.".to_string())
-                                .unwrap();
-                        }
+                        return Response::builder()
+                            .status(StatusCode::BAD_REQUEST)
+                            .body(refusal.to_string())
+                            .unwrap();
                     }
 
                     let wanted_shape_count = 50;
@@ -615,7 +634,9 @@ impl Server
                         host: Some(uid.clone())
                     };
 
+                    let host_ip = guest::is_guest(&uid).then_some(ip);
                     let mut game_server = GameServer::new(config, Some(uid));
+                    game_server.host_ip = host_ip;
                     for _ in 0..wanted_shape_count
                     {
                         game_server.spawn_random_shape();
@@ -623,11 +644,14 @@ impl Server
 
                     full_server.game_servers.insert(id, game_server);
 
-                    Response::builder()
+                    let mut response = Response::builder()
                         .status(StatusCode::OK)
-                        .header("Content-Type", "application/json")
-                        .body(serde_json::to_string(&server_info).unwrap())
-                        .unwrap()
+                        .header("Content-Type", "application/json");
+                    if let Some(cookie) = player.cookie
+                    {
+                        response = response.header(SET_COOKIE, cookie);
+                    }
+                    response.body(serde_json::to_string(&server_info).unwrap()).unwrap()
                 }))
                 .route("/get_player_info", axum::routing::post(move
                 |
@@ -903,5 +927,61 @@ impl Server
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+pub mod tests
+{
+    use super::*;
+    use crate::connection::apis::tests::test_pool;
+
+    /// A WebSocket server without clients, connected to the test database.
+    pub fn test_ws_server() -> WebSocketServer
+    {
+        WebSocketServer {
+            ws_clients: HashMap::new(),
+            counter: 0,
+            ticks: 0,
+            db: DatabaseContext {
+                pool: test_pool(),
+                leaderboard: Default::default(),
+            },
+            ranked_clients: Default::default(),
+            ranked_requests: HashMap::new(),
+        }
+    }
+
+    fn sandbox(host: &str, host_ip: Option<&str>) -> GameServer
+    {
+        let config = GameServerConfig {
+            arena_size: 2500.0,
+            wanted_shape_count: 0,
+            disabled_flags: Vec::new(),
+            game_mode: GameMode::Sandbox,
+            private: false,
+            max_players: 50,
+            allowed_uids: Vec::new(),
+            bot_count: 0,
+        };
+        let mut game_server = GameServer::new(config, Some(host.to_string()));
+        game_server.host_ip = host_ip.map(str::to_string);
+        game_server
+    }
+
+    #[test]
+    fn players_host_one_sandbox_and_guests_one_per_address()
+    {
+        let game_servers = HashMap::from([
+            ("a".to_string(), sandbox("guest:1", Some("192.0.2.1"))),
+            ("b".to_string(), sandbox("account", None)),
+        ]);
+        let allowed = |uid, ip| hosting_refusal(&game_servers, uid, ip).is_none();
+
+        assert!(!allowed("guest:1", "192.0.2.9"));
+        assert!(!allowed("guest:2", "192.0.2.1"));
+        assert!(allowed("guest:2", "192.0.2.2"));
+        assert!(!allowed("account", "192.0.2.2"));
+        assert!(allowed("other account", "192.0.2.1"));
     }
 }

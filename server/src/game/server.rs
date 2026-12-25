@@ -206,6 +206,8 @@ pub struct GameServer
     pub mspt: f32,
     /// The UID of the host.
     pub host_uid: Option<String>,
+    /// The IP of the host if they are a guest, who can host one sandbox per address.
+    pub host_ip: Option<String>,
     /// A vector of every banned player connection.
     pub banned_connections: Vec<PlayerConnection>,
     /// The last time the last man standing gamemode initiated.
@@ -237,6 +239,7 @@ impl GameServer
             creation_tick: Instant::now(),
             mspt: 0.0,
             host_uid,
+            host_ip: None,
             banned_connections: Vec::new(),
             lms_last_init: 0,
             arena_state: ArenaState::Open,
@@ -1526,10 +1529,7 @@ impl GameServer
 mod tests
 {
     use super::*;
-    use crate::connection::apis::{
-        tests::test_pool,
-        DatabaseContext,
-    };
+    use crate::server::tests::test_ws_server as ws_server;
 
     fn config(game_mode: GameMode, bot_count: u8) -> GameServerConfig
     {
@@ -1542,21 +1542,6 @@ mod tests
             max_players: 100,
             allowed_uids: Vec::new(),
             bot_count,
-        }
-    }
-
-    fn ws_server() -> WebSocketServer
-    {
-        WebSocketServer {
-            ws_clients: HashMap::new(),
-            counter: 0,
-            ticks: 0,
-            db: DatabaseContext {
-                pool: test_pool(),
-                leaderboard: Default::default(),
-            },
-            ranked_clients: Default::default(),
-            ranked_requests: HashMap::new(),
         }
     }
 
