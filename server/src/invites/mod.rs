@@ -18,6 +18,8 @@ use crate::{
     server::RankedRequest,
 };
 
+pub mod routes;
+
 /// How long an invitation stays open after its host leaves.
 const LIFETIME: Duration = Duration::from_secs(10 * 60);
 /// Guests can create any number of identities, so addresses are limited too.

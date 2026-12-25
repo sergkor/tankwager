@@ -181,29 +181,25 @@ impl DatabaseContext
         id: &String,
     ) -> Result<Option<UserData>, Box<dyn std::error::Error>>
     {
-        // dbg!("read started!");
-        // let time = Instant::now();
+        Self::read_user(&self.pool, id)
+    }
 
-        let mut conn = self.pool.get_conn()?;
+    /// Reads a player without needing the game lock.
+    pub fn read_user(pool: &Pool, id: &str) -> Result<Option<UserData>, Box<dyn std::error::Error>>
+    {
+        let mut conn = pool.get_conn()?;
         let result: Option<(String, String)> = conn.exec_first(
             r"SELECT elo, name FROM USERS WHERE id = :id",
-            params! {
-                "id" => id,
-            },
+            params! { "id" => id },
         )?;
-
-        // println!("Read time: {:?}", time.elapsed());
-
-        if let Some((elo_json, name)) = result {
-            let elo: [Glicko2Rating; TankCategories::COUNT - 1] = serde_json::from_str(&elo_json)?;
-            Ok(Some(UserData {
-                id: id.clone(),
-                elo,
-                name,
-            }))
-        } else {
-            Ok(None)
-        }
+        let Some((elo_json, name)) = result else {
+            return Ok(None);
+        };
+        Ok(Some(UserData {
+            id: id.to_string(),
+            name,
+            elo: serde_json::from_str(&elo_json)?,
+        }))
     }
 
     pub fn read_user_by_name(

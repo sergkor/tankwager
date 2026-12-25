@@ -142,6 +142,7 @@ use crate::{
             GameServerConfig,
         },
     },
+    invites,
     physics::vec2::Vec2,
     randf,
     randstr,
@@ -798,6 +799,9 @@ impl Server
                         .unwrap()
                 }))              
                 .merge(auth::routes::router())
+                .merge(invites::routes::router())
+                .layer(Extension(invites::routes::Invites::default()))
+                .layer(Extension(server_state.0.clone()))
                 .layer(axum::middleware::from_fn(require_origin))
                 .layer(Extension(auth))
                 .layer(
