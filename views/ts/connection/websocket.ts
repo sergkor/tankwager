@@ -76,8 +76,8 @@ export default class WebSocketManager
 
     public get is_host()
     {
-        const uid = session.current_user()?.uid;
-        return uid && this.current_server?.host == uid;
+        const uid = session.player_id();
+        return uid !== null && this.current_server?.host == uid;
     }
 
     public calculate_latency(): number

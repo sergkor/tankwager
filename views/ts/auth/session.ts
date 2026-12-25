@@ -4,16 +4,16 @@ import { SERVER_URLS } from "../const/consts";
 export interface User
 {
     uid: string,
-    /** Null until the player registers a name, which needs a wallet. */
+    /** Null until the player registers a name. */
     name: string | null,
-    /** Players without a wallet can only play in the arena. */
+    /** Whether the player has linked a wallet. */
     has_wallet: boolean,
     has_google: boolean
 }
 
 type Listener = (user: User | null) => void;
 
-const API_URL: string = SERVER_URLS.nyc.replace("wss", "https").replace("ws", "http");
+export const API_URL: string = SERVER_URLS.nyc.replace("wss", "https").replace("ws", "http");
 
 let user: User | null = null;
 let listener: Listener = () => {};
@@ -37,8 +37,11 @@ const session =
     /** The logged-in player, or null for guests. */
     current_user: (): User | null => user,
 
-    /** Whether everything beyond the arena is unlocked. */
-    has_wallet: (): boolean => user !== null && user.has_wallet,
+    /** This browser's guest ID, or null if it does not have one yet. */
+    guest_id: null as string | null,
+
+    /** The ID other players see, or null for guests who have not needed one yet. */
+    player_id: (): string | null => user?.uid ?? session.guest_id,
 
     /** Sends a verified login. Links it to the current account if the player is logged in. */
     async finish(path: string, body: object): Promise<void>
@@ -69,7 +72,7 @@ const session =
         {
             const [config, me] = await Promise.all(["/auth/config", "/auth/me"].map(path =>
                 fetch(API_URL + path, { credentials: "include" })));
-            if (config.ok) session.google_client_id = (await config.json()).google_client_id;
+            if (config.ok) ({ google_client_id: session.google_client_id, guest_id: session.guest_id } = await config.json());
             if (me.ok) restored = await me.json();
         }
         catch (_) {}

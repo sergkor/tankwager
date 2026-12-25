@@ -410,8 +410,6 @@ export default class Elements
 
         this.new_server.addEventListener("click", async () =>
         {
-            if (this.new_server.classList.contains("disabled")) return;
-            
             /**
              * Multiple Options:
              * - Public/Private
@@ -454,6 +452,7 @@ export default class Elements
             try
             {
                 const server = JSON.parse(server_info);
+                if (!session.current_user()) session.guest_id = server.host;
                 /** @ts-ignore */
                 window.arena_state["UNLISTED"] = server.private;
 
@@ -1416,7 +1415,11 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             this.update_account(user);
             // Reconnects, so the game connection uses the new identity.
             this.reload_servers();
-            if (user?.has_wallet && !user.name) this.choose_name();
+            if (user && !user.name)
+            {
+                this.choose_name(user.has_wallet ? undefined
+                    : "Enter the name you want for 1v1 games. If you already have a wallet account, cancel and connect your wallet instead.");
+            }
         });
         session.refresh();
 
@@ -2050,20 +2053,10 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                 }
                 else
                 {
-                    const url = SERVER_URLS[this.client.tankwager_connection.preferred_region] + "/1v1?id=null";
-                    
-                    const tanks: any[] = [];
-                    /** @ts-ignore */
-                    const current_team = window.teams_state.teams[window.teams_state.team_idx];
+                    if (!session.current_user()) return this.notify_locked();
 
-                    for (const tank of current_team.tanks)
-                    {
-                        tanks.push(
-                        {
-                            identity: TANK_DEFS.indexOf(TANK_DEFS.find(x => x.name == tank.name) || TANK_DEFS[0]),
-                            build: tank.build.split("/").map((x: number) => +x)
-                        });
-                    }
+                    const url = SERVER_URLS[this.client.tankwager_connection.preferred_region] + "/1v1?id=null";
+                    const tanks = this.current_tanks();
 
                     this.client.tankwager_connection.reconnect(url);
                     localStorage.setItem("name", this.textbox.value);
@@ -2246,6 +2239,18 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         return "";
     }
 
+    /** The six tanks of the selected team, in the form the server expects. */
+    public current_tanks(): { identity: number, build: number[] }[]
+    {
+        /** @ts-ignore */
+        const { teams, team_idx } = window.teams_state;
+        return teams[team_idx].tanks.map((tank: { name: string, build: string }) => (
+        {
+            identity: Math.max(0, TANK_DEFS.findIndex(definition => definition.name == tank.name)),
+            build: tank.build.split("/").map(Number)
+        }));
+    }
+
     public reload_servers(): void
     {
         this.servers.innerHTML = "";
@@ -2258,15 +2263,6 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             {
                 const id = window.location.hash.slice(1).split("?")[0];
 
-                if (!session.has_wallet() && this.client.tankwager_connection.servers.some(server => server.id === id && server.host))
-                {
-                    clearInterval(interval);
-                    this.notify_locked();
-                    window.location.hash = "";
-                    this.reload_servers();
-                    return;
-                }
-                
                 const span = document.createElement("span");
                 span.textContent = "Connecting to server...";
                 span.style.fontSize = "1.5rem";
@@ -2293,7 +2289,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                 this.client.tankwager_connection.tankwager_connection?.addEventListener("error", async () =>
                 {
                     /** @ts-ignore */
-                    await window.Swal.fire({ icon: "error", title: "Invalid ID", text: "The ID you entered is invalid, the lobby is full, or you need to connect a wallet to join." });
+                    await window.Swal.fire({ icon: "error", title: "Invalid ID", text: "The ID you entered is invalid, the lobby is full, or you are not allowed to join." });
                     window.location.hash = "";
                     this.servers.removeChild(span);
                     await this.client.tankwager_connection.find_servers();
@@ -2343,7 +2339,6 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                         let force_id = "";
 
                         if (force_id === "PANIC!") return;
-                        if (selected.host && !session.has_wallet()) return this.notify_locked();
     
                         const previously_selected = this.servers.querySelector("#server-entry.selected");
                         if (previously_selected) previously_selected.classList.remove("selected");
@@ -2369,7 +2364,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                         this.client.entity.first_server_spawn = true;
                     });
     
-                    if (!already_selected && (!server.host || session.has_wallet()))
+                    if (!already_selected && !server.host)
                     {
                         already_selected = true;
                         entry.click();
@@ -2697,23 +2692,20 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
     /** Shows what the player has unlocked and which logins they can still add. */
     private update_account(user: User | null): void
     {
-        const unlocked = user !== null && user.has_wallet;
         this.clan_button.classList.remove("disabled");
-        this.new_server.classList.toggle("disabled", !unlocked);
-        this.new_server.onclick = unlocked ? null : this.notify_locked.bind(this);
-        this.ranked.onclick = this.ranked_onclick.bind(this, !unlocked);
+        this.ranked.onclick = this.ranked_onclick.bind(this);
 
-        this.wallet_button.style.display = unlocked ? "none" : "";
+        this.wallet_button.style.display = user?.has_wallet ? "none" : "";
         this.google_button.style.display = !session.google_client_id || user?.has_google ? "none" : "";
         this.logout_button.style.display = user ? "" : "none";
         this.play_button.innerText = `Play as ${user?.name || "guest"}`;
     }
 
-    /** Tells players without a wallet why something is unavailable. */
-    private notify_locked(): void
+    /** Tells guests why something is unavailable. */
+    public notify_locked(): void
     {
         /** @ts-ignore */
-        window.Swal.fire({ icon: "info", title: "Wallet needed", text: "Connect a wallet to unlock this." });
+        window.Swal.fire({ icon: "info", title: "Sign-in needed", text: "Sign in to unlock this." });
     };
 
     /** Runs a login action on click, and shows its errors. */
@@ -2742,60 +2734,55 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         });
     }
 
-    private ranked_onclick(disabled: boolean): void
+    private ranked_onclick(): void
     {
-        if (disabled)
+        // Restores the team after an earlier "Match found!".
+        this.team.replaceChildren(this.set);
+        window.location.hash = "";
+        
+        if (this.client.tankwager_connection.tankwager_connection)
+            this.client.tankwager_connection.tankwager_connection.onclose = null;
+
+        this.client.tankwager_connection.tankwager_connection?.close();
+        this.client.tankwager_canvas.add_notification({ message: "You have been disconnected from the scoring server.", r: 255, g: 0, b: 0 });
+
+        if (!localStorage.has_1v1ed)
         {
-            this.notify_locked();
+            localStorage.has_1v1ed = 1;
+
+            this.modal_header.innerHTML = "1v1 Rules";
+            this.modal_body.innerHTML = `
+            <b>How to Play</b>
+            <ul>
+                <li>You will be able to select a team of six tanks with builds by clicking on your team.</li>
+                <li>You can open the teambuilder menu by pressing on the button on the homescreen.</li>
+                <li>You can type in a tank you want to use, and fill out a build form.</li>
+                <li>Press Begin Matchmaking to be matched with an opponent.</li>
+                <li>You will be matched with a player of similar skill level.</li>
+                <li>You must press the Ready checkbox to start. Automatic losses will occur if you stall.</li>
+                <li>When you die, you will move onto the next tank you've chosen in your team. When you run out of tanks, you lose the 1v1.</li>
+                <li>The leaderboard will show the score in the 1v1. The first player to reach 6 on the leaderboard wins.</li>
+            </ul>
+            <div class="line"></div>
+            <b>Rankings</b>
+            <ul>
+                <li>Rankings are based on the ELO system.</li>
+                <li>The ELO system is a method for calculating the relative skill levels of players in two-player games.</li>
+                <li>Each tank is placed in a tank category.</li>
+                <li>When dying in a 1v1, you lose ELO. When killing your opponent, you gain ELO. ELO changes are shown on death.</li>
+                <li>Buttons on the homescreen can show your ELO breakdown and also show a top 10 leaderboard per category.</li>
+             </ul>
+            `.trim();
+
+            this.modal.style.zIndex = "9";
+            this.modal.style.opacity = "1";
         }
-        else
-        {
-            window.location.hash = "";
-            
-            if (this.client.tankwager_connection.tankwager_connection)
-                this.client.tankwager_connection.tankwager_connection.onclose = null;
 
-            this.client.tankwager_connection.tankwager_connection?.close();
-            this.client.tankwager_canvas.add_notification({ message: "You have been disconnected from the scoring server.", r: 255, g: 0, b: 0 });
+        this.play_button.innerText = "Begin Matchmaking";
 
-            if (!localStorage.has_1v1ed)
-            {
-                localStorage.has_1v1ed = 1;
-
-                this.modal_header.innerHTML = "1v1 Rules";
-                this.modal_body.innerHTML = `
-                <b>How to Play</b>
-                <ul>
-                    <li>You will be able to select a team of six tanks with builds by clicking on your team.</li>
-                    <li>You can open the teambuilder menu by pressing on the button on the homescreen.</li>
-                    <li>You can type in a tank you want to use, and fill out a build form.</li>
-                    <li>Press Begin Matchmaking to be matched with an opponent.</li>
-                    <li>You will be matched with a player of similar skill level.</li>
-                    <li>You must press the Ready checkbox to start. Automatic losses will occur if you stall.</li>
-                    <li>When you die, you will move onto the next tank you've chosen in your team. When you run out of tanks, you lose the 1v1.</li>
-                    <li>The leaderboard will show the score in the 1v1. The first player to reach 6 on the leaderboard wins.</li>
-                </ul>
-                <div class="line"></div>
-                <b>Rankings</b>
-                <ul>
-                    <li>Rankings are based on the ELO system.</li>
-                    <li>The ELO system is a method for calculating the relative skill levels of players in two-player games.</li>
-                    <li>Each tank is placed in a tank category.</li>
-                    <li>When dying in a 1v1, you lose ELO. When killing your opponent, you gain ELO. ELO changes are shown on death.</li>
-                    <li>Buttons on the homescreen can show your ELO breakdown and also show a top 10 leaderboard per category.</li>
-                 </ul>
-                `.trim();
-    
-                this.modal.style.zIndex = "9";
-                this.modal.style.opacity = "1";
-            }
-
-            this.play_button.innerText = "Begin Matchmaking";
-
-            this.scoring.classList.remove("selected");
-            this.ranked.classList.add("selected");
-            this.menu_scoring.style.display = "none";
-            this.menu_1v1.style.display = "block";
-        }
+        this.scoring.classList.remove("selected");
+        this.ranked.classList.add("selected");
+        this.menu_scoring.style.display = "none";
+        this.menu_1v1.style.display = "block";
     }
 };

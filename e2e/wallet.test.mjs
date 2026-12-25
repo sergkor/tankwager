@@ -125,12 +125,19 @@ async function google_sign_in(page)
     await page.locator("#google-button").waitFor({ state: "hidden" });
 }
 
-async function expect_locked(page, selector)
+/** Checks that an action tells guests to sign in. */
+async function expect_locked(page, action)
 {
-    await page.locator(selector).click();
-    await page.getByText("Connect a wallet to unlock this.").waitFor();
+    await action();
+    await page.getByText("Sign in to unlock this.").waitFor();
     await page.click(".swal2-confirm");
     await page.locator(".swal2-container").waitFor({ state: "hidden" });
+}
+
+async function open_1v1(page)
+{
+    await page.locator("[id='1v1']").click();
+    await page.locator("#close").click({ timeout: 3_000 }).catch(() => {});
 }
 
 /** The status of an API request or WebSocket handshake made with this browser's cookies. */
@@ -195,15 +202,31 @@ async function player_info(name)
 
 describe("wallet login", { concurrency: 3 }, () =>
 {
-    it("lets guests play but not create sandboxes", async () =>
+    it("lets guests play and create sandboxes, but not ranked games", async () =>
     {
-        const { page, log } = await open({ wallet: null });
+        const { page, context, log } = await open({ wallet: null });
         await page.locator("#server-entry.selected").waitFor();
         assert.deepEqual(await page.locator("#server-entry.selected span").count(), 2, "expected only the mode and players");
         assert.doesNotMatch(await page.locator("body").innerText(), /NYC|New York|Region/i);
-        await expect_locked(page, "#new_server");
-        await expect_locked(page, "[id='1v1']");
+
+        await open_1v1(page);
+        await page.fill("#name", "guest");
+        await expect_locked(page, () => page.click("#enter"));
+        await page.click("#scoring");
+
+        const sandbox = await create_sandbox(page);
+        assert.match(sandbox.host, /^guest:[0-9a-f]{32}$/);
+        const [cookie] = await context.cookies(CLIENT);
+        assert.deepEqual([cookie.name, cookie.httpOnly, cookie.sameSite], ["guest", true, "Strict"]);
+        assert.ok(log.bodies.every(body => !body.includes(cookie.value)), "the guest token leaked");
+        assert.equal(await status_of(context, "POST", "/create_server?private=false"), 400);
+        await page.getByText("Connected to server!").waitFor();
         await spawn(page, "guest");
+
+        // Only the host gets the arena settings.
+        await page.click("#settings");
+        await page.locator("#settings-config").waitFor();
+        await page.click("#settings-close");
 
         await page.reload();
         await page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
@@ -257,26 +280,23 @@ describe("wallet login", { concurrency: 3 }, () =>
         }));
     });
 
-    it("limits players without a wallet to the arena until they link one", async () =>
+    it("gives Google players a name and ranked games, and links a wallet later", async () =>
     {
         const host = await log_in();
         const sandbox = await create_sandbox(host.page);
 
         const { page, context, log, google_sub, wallet } = await open();
         await google_sign_in(page);
-        assert.ok(!await page.locator(".swal2-input").isVisible(), "asked for a name without a wallet");
-        await expect_locked(page, "#new_server");
-        await expect_locked(page, "[id='1v1']");
+        await register(page);
 
         const [arena] = (await (await fetch(`${SERVER}/servers`)).json()).filter(server => !server.host);
         const guest = await browser.newContext();
         const checks =
         [
             ["GET", `/scoring?id=${arena.id}`, 101, 101],
-            ["GET", `/scoring?id=${sandbox.id}`, 401, 403],
-            ["GET", "/1v1?id=null", 401, 403],
-            ["POST", "/create_server?private=false", 401, 403],
-            ["POST", "/register", 401, 403]
+            ["GET", `/scoring?id=${sandbox.id}`, 101, 101],
+            ["GET", "/1v1?id=null", 401, 101],
+            ["POST", "/register", 401, 200]
         ];
         for (const [method, path, as_guest, as_google] of checks)
         {
@@ -284,28 +304,20 @@ describe("wallet login", { concurrency: 3 }, () =>
             assert.equal(await status_of(context, method, path), as_google, `Google ${path}`);
         }
 
-        // An invite link leads back to the arena.
+        // An invite link leads into the sandbox.
         await page.goto(`${CLIENT}/#${sandbox.id}?region=nyc`);
         await page.reload();
-        await page.getByText("Connect a wallet to unlock this.").waitFor();
-        await page.click(".swal2-confirm");
-        await page.waitForFunction(id => window.location.hash.startsWith("#" + id), arena.id);
+        await page.getByText("Connected to server!").waitFor();
         await page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
-        await spawn(page, "google");
-
-        await page.reload();
-        await page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
+        assert.ok(await page.locator("#wallet-button").isVisible());
         await page.click("#wallet-button");
-        const name = await register(page);
-        assert.equal(await status_of(context, "GET", `/scoring?id=${sandbox.id}`), 101);
+        await page.getByText("Your wallet and Google login are now linked.").waitFor();
         assert.deepEqual(log.errors, []);
 
         // Google alone now reaches the full account from another browser.
         const other = await open({ wallet: null, google_sub });
         await google_sign_in(other.page);
-        await other.page.getByText(`Play as ${name}`).waitFor();
-        assert.ok(!await other.page.locator("#wallet-button").isVisible());
-        assert.equal(await status_of(other.context, "GET", `/scoring?id=${sandbox.id}`), 101);
+        await other.page.locator("#wallet-button").waitFor({ state: "hidden" });
 
         const leaks = [...log.bodies, ...other.log.bodies].filter(body => body.includes(google_sub)
             || (body.toLowerCase().includes(wallet.address.toLowerCase()) && !body.includes("wants you to sign in")));
