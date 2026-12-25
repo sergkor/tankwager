@@ -1437,8 +1437,15 @@ export default class Canvas
         if (!this.client.entity.killer_name)
             this.client.entity.killer_name = this.client.entity.surroundings.find(e => this.client.entity.killer == e.id)?.name || "";
 
-        this.write_text(`You were killed by:`, screen_width / 2, screen_height / 2 - 100, 24, "#FFFFFF", 4, "#000000", true);
-        this.write_text(`${this.client.entity.killer_name || "Unknown"}`, screen_width / 2, screen_height / 2 - 60, 36, "#FFFFFF", 4, "#000000", true);
+        if (this.client.entity.identity_id == EntityIdentityIds.Spectator)
+        {
+            this.write_text("You left spectator mode", screen_width / 2, screen_height / 2 - 70, 36, "#FFFFFF", 4, "#000000", true);
+        }
+        else
+        {
+            this.write_text(`You were killed by:`, screen_width / 2, screen_height / 2 - 100, 24, "#FFFFFF", 4, "#000000", true);
+            this.write_text(`${this.client.entity.killer_name || "Unknown"}`, screen_width / 2, screen_height / 2 - 60, 36, "#FFFFFF", 4, "#000000", true);
+        }
 
         // this.write_text(`-> Score: ${this.client.entity.score.toFixed(0)}`, screen_width / 2 - 100, screen_height / 2 - 20, 16, "#FFFFFF", 2, "#000000", true);
         // this.write_text(`-> Time Alive: ${this.client.entity.time_alive}`, screen_width / 2 - 100, screen_height / 2 - 10, 16, "#FFFFFF", 2, "#000000", true);

@@ -420,7 +420,9 @@ describe("spectator mode", { concurrency: 2 }, () =>
 
             if (mobile) await page.locator("#suicide").tap();
             else await page.keyboard.press("o", { delay: 100 });
-            await sees("You were killed by:");
+            await sees("You left spectator mode");
+            assert.equal(await page.evaluate(() => window.drawn["You were killed by:"]), undefined);
+            if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/left-${mobile ? "mobile" : "desktop"}.png` });
 
             await page.keyboard.press("Enter");
             await page.locator(".container.show").waitFor();
