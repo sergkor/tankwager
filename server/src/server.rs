@@ -522,7 +522,10 @@ fn hosting_refusal(
     if game_servers.values().any(hosts) {
         return Some("You are already hosting another sandbox.");
     }
-    let same_address = |game_server: &GameServer| game_server.host_ip.as_deref() == Some(ip);
+    // Only sandboxes have a host ID. Invitation games share the address field.
+    let same_address = |game_server: &GameServer| {
+        game_server.host_uid.is_some() && game_server.host_ip.as_deref() == Some(ip)
+    };
     if guest::is_guest(uid) && game_servers.values().any(same_address) {
         return Some("A guest on your network is already hosting a sandbox. Sign in to host another.");
     }
@@ -1056,5 +1059,15 @@ pub mod tests
         assert!(allowed("guest:2", "192.0.2.2"));
         assert!(!allowed("account", "192.0.2.2"));
         assert!(allowed("other account", "192.0.2.1"));
+    }
+
+    #[test]
+    fn invitation_games_do_not_stop_guests_from_hosting()
+    {
+        let mut game_server = match_server([test_player("guest:1"), test_player("guest:2")], false);
+        game_server.host_ip = Some("192.0.2.1".to_string());
+        let game_servers = HashMap::from([("a".to_string(), game_server)]);
+
+        assert_eq!(hosting_refusal(&game_servers, "guest:3", "192.0.2.1"), None);
     }
 }

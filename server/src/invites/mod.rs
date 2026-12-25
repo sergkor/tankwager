@@ -146,6 +146,12 @@ impl InviteStore
         self.invites.get(id).map(|invite| invite.view(id, uid))
     }
 
+    /// The address an invitation was opened from.
+    pub fn host_address(&self, id: &str) -> Option<&str>
+    {
+        self.invites.get(id).map(|invite| invite.ip.as_str())
+    }
+
     /// The public invitations whose host is waiting.
     pub fn open_games(&mut self, uid: Option<&str>, now: Instant) -> Vec<InviteView>
     {

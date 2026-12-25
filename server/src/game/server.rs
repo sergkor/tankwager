@@ -206,7 +206,8 @@ pub struct GameServer
     pub mspt: f32,
     /// The UID of the host.
     pub host_uid: Option<String>,
-    /// The IP of the host if they are a guest, who can host one sandbox per address.
+    /// Limits games per address. Set for a guest's sandbox (one per address) and for a free
+    /// invitation game, which has no `host_uid`.
     pub host_ip: Option<String>,
     /// A vector of every banned player connection.
     pub banned_connections: Vec<PlayerConnection>,

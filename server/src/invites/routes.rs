@@ -96,6 +96,8 @@ const CANCELLED: u16 = 4000;
 const PING_INTERVAL: Duration = Duration::from_secs(20);
 /// Browsers answer every ping, so silence this long means the host is gone.
 const SILENCE_LIMIT: Duration = Duration::from_secs(50);
+/// Accepting frees an invitation slot, so running games are limited per host address too.
+const MAX_GAMES_PER_ADDRESS: usize = 5;
 
 type Refusal = (StatusCode, &'static str);
 const FAILED: &str = "Something went wrong. Please try again.";
@@ -270,7 +272,28 @@ async fn accept(
     let player = player_or_guest(&auth, &headers).await.map_err(|status| (status, FAILED))?;
     let opponent = take_seat(&auth, &player.uid, body).await?;
 
-    let accepted = invites.lock().unwrap().accept(&id, &player.uid, Instant::now());
+    // Nothing may be awaited once the invitation is taken: a dropped request would use it up
+    // without creating a game. So the game lock comes first, and the invite lock is taken inside
+    // it. Never take them the other way round.
+    let mut full_server = server.lock_with_timeout().await;
+    let mut invites = invites.lock().unwrap();
+
+    let host_ip = invites.host_address(&id).map(str::to_string);
+    if let Some(ip) = &host_ip {
+        let running = full_server
+            .game_servers
+            .values()
+            .filter(|game| game.host_uid.is_none() && game.host_ip.as_ref() == Some(ip))
+            .count();
+        if running >= MAX_GAMES_PER_ADDRESS {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                "There are too many free games from this network. Please try again later.",
+            ));
+        }
+    }
+
+    let accepted = invites.accept(&id, &player.uid, Instant::now());
     let accepted = accepted.map_err(|e| match e {
         AcceptError::NotFound => (
             StatusCode::NOT_FOUND,
@@ -284,12 +307,9 @@ async fn accept(
     })?;
 
     let game_id = randstr!(16);
-    let game_server = match_server([accepted.host.player, opponent.player], false);
-    server
-        .lock_with_timeout()
-        .await
-        .game_servers
-        .insert(game_id.clone(), game_server);
+    let mut game_server = match_server([accepted.host.player, opponent.player], false);
+    game_server.host_ip = host_ip;
+    full_server.game_servers.insert(game_id.clone(), game_server);
     // If the host left at this very moment, the opponent wins by default, as in ranked games.
     let _ = accepted.notify.send(game_id.clone());
     Ok(with_cookie(player.cookie, Json(GameResponse { game_id })))
@@ -370,8 +390,18 @@ mod tests
             session,
         },
         connection::apis::tests::test_pool,
-        game::entity::components::entity_identity::EntityIdentityIds,
-        server::tests::test_ws_server,
+        game::{
+            entity::components::entity_identity::EntityIdentityIds,
+            server::{
+                GameMode,
+                GameServer,
+                GameServerConfig,
+            },
+        },
+        server::tests::{
+            test_player,
+            test_ws_server,
+        },
     };
     use axum::{
         body::{
@@ -386,6 +416,7 @@ mod tests
         Value,
     };
     use std::collections::HashMap;
+    use tokio::sync::mpsc::error::TryRecvError;
     use tower::ServiceExt;
 
     struct App
@@ -442,7 +473,22 @@ mod tests
             .unwrap_or_default()
             .to_string();
         let bytes = to_bytes(response.into_body(), 65_536).await.unwrap();
-        (status, cookie, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        let body = serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()));
+        (status, cookie, body)
+    }
+
+    /// Opens an invitation and waits on it, like a host's browser.
+    async fn waiting_host(app: &App) -> (String, UnboundedReceiver<String>)
+    {
+        let (status, cookie, invite) = send(app, "POST", "/invites", "", seat("host")).await;
+        assert_eq!(status, StatusCode::OK);
+        let id = invite["id"].as_str().unwrap().to_string();
+        let mut headers = HeaderMap::new();
+        headers.insert("cookie", cookie.parse().unwrap());
+        let uid = guest::id_from(&headers).unwrap();
+        let games = app.invites.lock().unwrap().wait(&id, &uid, Instant::now()).unwrap();
+        (id, games)
     }
 
     fn seat(name: &str) -> Value
@@ -534,5 +580,76 @@ mod tests
         assert_eq!(send(&app, "POST", &cancel, "", json!({})).await.0, StatusCode::NOT_FOUND);
         assert_eq!(send(&app, "POST", &cancel, &cookie, json!({})).await.0, StatusCode::NO_CONTENT);
         assert_eq!(send(&app, "GET", &path, "", json!({})).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the local MySQL container"]
+    async fn a_dropped_accept_leaves_the_invitation_open()
+    {
+        let app = app();
+        let (id, mut games) = waiting_host(&app).await;
+        let accept = format!("/invites/{id}/accept");
+
+        // The opponent gives up while the game loop holds the lock.
+        let busy = app.server.lock().await;
+        let request = send(&app, "POST", &accept, "", seat("a"));
+        assert!(tokio::time::timeout(Duration::from_millis(200), request).await.is_err());
+        drop(busy);
+
+        assert_eq!(games.try_recv(), Err(TryRecvError::Empty));
+        let (status, _, game) = send(&app, "POST", &accept, "", seat("b")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json!(games.try_recv().unwrap()), game["game_id"]);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the local MySQL container"]
+    async fn one_address_hosts_at_most_five_free_games()
+    {
+        let app = app();
+        // A sandbox from the same address does not count.
+        let config = GameServerConfig {
+            arena_size: 2500.0,
+            wanted_shape_count: 0,
+            disabled_flags: Vec::new(),
+            game_mode: GameMode::Sandbox,
+            private: false,
+            max_players: 50,
+            allowed_uids: Vec::new(),
+            bot_count: 0,
+        };
+        let mut sandbox = GameServer::new(config, Some("guest:sandbox".to_string()));
+        sandbox.host_ip = Some("192.0.2.1".to_string());
+        app.server.lock().await.game_servers.insert("sandbox".to_string(), sandbox);
+
+        for _ in 0..MAX_GAMES_PER_ADDRESS {
+            let (id, _games) = waiting_host(&app).await;
+            let accept = format!("/invites/{id}/accept");
+            assert_eq!(send(&app, "POST", &accept, "", seat("a")).await.0, StatusCode::OK);
+        }
+
+        let (id, mut games) = waiting_host(&app).await;
+        let accept = format!("/invites/{id}/accept");
+        let (status, _, message) = send(&app, "POST", &accept, "", seat("a")).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            message,
+            json!("There are too many free games from this network. Please try again later.")
+        );
+        assert_eq!(games.try_recv(), Err(TryRecvError::Empty));
+        let (_, _, view) = send(&app, "GET", &format!("/invites/{id}"), "", json!({})).await;
+        assert_eq!(view["host_online"], json!(true));
+
+        // The limit follows the host's address, not the opponent's.
+        let elsewhere = Seat { player: test_player("guest:elsewhere"), registered: false };
+        let (id, _games) = {
+            let mut invites = app.invites.lock().unwrap();
+            let now = Instant::now();
+            let id = invites.create(elsewhere, false, "192.0.2.2".to_string(), now).unwrap();
+            let games = invites.wait(&id, "guest:elsewhere", now).unwrap();
+            (id, games)
+        };
+        let accept = format!("/invites/{id}/accept");
+        assert_eq!(send(&app, "POST", &accept, "", seat("a")).await.0, StatusCode::OK);
     }
 }
