@@ -22,6 +22,7 @@ use server::Server;
 mod auth;
 mod connection;
 mod game;
+mod invites;
 mod physics;
 mod server;
 mod utils;
