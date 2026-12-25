@@ -1,6 +1,6 @@
 # Optional wallet and USDC pots
 
-Status: approved in discussion, awaiting review of this document
+Status: approved
 
 Extends the wallet and Google login designs of 2026-12-23. It replaces their access rules, changes one linking rule, and
 replaces `MatchEscrow`.
@@ -42,7 +42,7 @@ can claim everything left in their balance.
 ### Guest identity
 
 Hosting a sandbox or holding a 1v1 seat needs an identity that survives a reconnect. The server gives guests a random
-token in an `HttpOnly`, `SameSite=Strict` cookie and maps it in memory to a public ID starting with `guest:`. The token
+token in an `HttpOnly`, `SameSite=Strict` cookie. Their public ID is `guest:` and a hash of it, so nothing is stored. The token
 never reaches other players. Guest IDs are never written to the database. An IP address can host one guest sandbox
 at a time.
 
@@ -175,7 +175,7 @@ keys: one signs tickets and results, the other pays gas. It stores nothing.
 | Unit | Responsibility |
 |---|---|
 | `server/src/auth/` | Guest identity, the new access rules and the linking rule |
-| `server/src/invites.rs` | Creating, listing, accepting and expiring invitations |
+| `server/src/invites/` | Creating, listing, accepting and expiring invitations |
 | `server/src/pots.rs` | Pot records, calls to the signing service, and result retries |
 | `server/src/game/server.rs` | An invite 1v1 mode, the time limit, and reporting one final result |
 
