@@ -9,6 +9,10 @@ https://tankwager.win/
 
 See [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md) to run and test the game locally.
 
+## Smart contract
+
+See [contracts/README.md](contracts/README.md) for the match escrow and how to deploy it to Base Sepolia. It is an unaudited prototype, and the game does not use it yet.
+
 ## Mechanics/Features
 - Auto Level Up (press K)
 - Vast number of tanks (tank wheel will be implemented soon)

@@ -190,7 +190,7 @@ To try a 1v1 by hand, log in with a different wallet in a second browser profile
 4. Open <http://localhost:3000> (not `127.0.0.1`), click **Sign in with Google** and use Google's button. **New** and **1v1** stay locked.
 5. Click **Connect wallet**. This links the wallet and unlocks everything. Google alone now signs in to the same account.
 
-The escrow and payout features described in the README are not in this repository.
+The escrow contract is in [contracts/](../contracts/README.md). The game is not connected to it yet, so matches have no stakes or payouts.
 
 ## Troubleshooting
 

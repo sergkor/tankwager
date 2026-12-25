@@ -1,0 +1,32 @@
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["node_modules"]
+solc_version = "0.8.28"
+evm_version = "cancun"
+# Foundry 1.8.3 detects Base as an Optimism network, and then every deployment from a script reverts in simulation.
+network = "ethereum"
+optimizer = true
+optimizer_runs = 10_000
+remappings = [
+    "@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/",
+    "forge-std/=node_modules/forge-std/src/",
+]
+
+[lint]
+# Deadlines need block.timestamp, and a few seconds do not matter for timeouts of 15 minutes or more.
+# Every function that moves tokens is nonReentrant, so its events cannot be reordered by reentrancy.
+exclude_lints = ["block-timestamp", "reentrancy-events"]
+
+[fuzz]
+runs = 1_000
+
+[invariant]
+runs = 256
+depth = 100
+fail_on_revert = true
+
+[rpc_endpoints]
+base_sepolia = "${BASE_SEPOLIA_RPC_URL}"
