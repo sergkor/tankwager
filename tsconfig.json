@@ -10,4 +10,5 @@
       "forceConsistentCasingInFileNames": true,            
       "strict": true,
     },
+    "include": ["views/ts"]
 }
