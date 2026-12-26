@@ -34,6 +34,10 @@ use strum::{
 };
 use tokio::sync::Mutex as AsyncMutex;
 
+use super::pot::{
+    PotRules,
+    Winner,
+};
 use super::entity::{
     ai::{
         AIState, TankBot, AI
@@ -222,6 +226,8 @@ pub struct GameServer
     pub player_count: u32,
     /// Whether 1v1 rounds change ELO.
     pub rated: bool,
+    /// The rules of a 1v1 played for USDC.
+    pub pot: Option<PotRules>,
 
     bots: Vec<PrivilegeLevel>,
 }
@@ -265,6 +271,7 @@ impl GameServer
             arena_state: ArenaState::Open,
             player_count: 0,
             rated: true,
+            pot: None,
             bots,
         }
     }
@@ -389,6 +396,8 @@ impl GameServer
                 && let GenericEntity::Tank(tank) = &mut *tank.borrow_mut()
             {
                 tank.score_1v1 = score;
+                // After the last round, the loser has no tank left.
+                let identity_idx = identity_idx.min(player_info.tanks.len() - 1);
                 tank.base_entity.identity = player_info.tanks[identity_idx]
                     .identity
                     .try_into()
@@ -595,6 +604,40 @@ impl GameServer
 
             ShapeEntity::new(self, shape_type, Some(position));
         }
+    }
+
+    /// Ends a pot game once its rules have a result.
+    fn tick_pot(&mut self, now: Instant)
+    {
+        let (Some(pot), GameMode::Ranked(players)) = (&mut self.pot, &self.config.game_mode) else {
+            return;
+        };
+        let is_connected = |uid: &String| {
+            self.entities.values().any(
+                |entity| matches!(&*entity.borrow(), GenericEntity::Tank(tank) if tank.uid == *uid),
+            )
+        };
+        let connected = pot.players.each_ref().map(is_connected);
+        let wins = pot.players.each_ref().map(|uid| players[uid].score_1v1);
+        let is_closed = !matches!(
+            self.arena_state,
+            ArenaState::Open | ArenaState::TimeoutClosing(_)
+        );
+        let Some(winner) = pot.update(now, connected, wins, is_closed) else {
+            return;
+        };
+
+        let message = match winner {
+            Winner::Host => format!("{} has won the pot!", players[&pot.players[0]].user_data.name),
+            Winner::Opponent => {
+                format!("{} has won the pot!", players[&pot.players[1]].user_data.name)
+            }
+            Winner::Draw => "The game is a draw. Both players keep their USDC.".to_string(),
+        };
+        if !is_closed {
+            self.arena_state = ArenaState::Closing(self.ticks + seconds_to_ticks!(5) as u32);
+        }
+        self.broadcast((message, [0, 255, 0]));
     }
 
     /// Moves one frame forward in time.
@@ -811,6 +854,8 @@ impl GameServer
 
         if let GameMode::Ranked(map) = &mut self.config.game_mode
             && self.player_count == 1
+            // Until both players have connected, nobody can win by default.
+            && self.pot.as_ref().map_or(true, PotRules::has_started)
             && let Some(tank) = self.entities.get(&tank_id)
             && let GenericEntity::Tank(t) = &mut *tank.borrow_mut()
         {
@@ -880,7 +925,8 @@ impl GameServer
                         ArenaState::TimeoutClosing(self.ticks + seconds_to_ticks!(65) as u32);
                     t.notifications.push(("The opponent disconnected and has 60 seconds to reconnect before you automatically win the game.".to_string(), [255, 0, 0]));
                 }
-            } else if let ArenaState::TimeoutClosing(tick) = self.arena_state
+            } else if self.pot.is_none()
+                && let ArenaState::TimeoutClosing(tick) = self.arena_state
                 && self.ticks == tick + seconds_to_ticks!(5) as u32
             {
                 self.arena_state = ArenaState::Closing(self.ticks + seconds_to_ticks!(5) as u32);
@@ -1016,6 +1062,8 @@ impl GameServer
                 }
             }
         }
+
+        self.tick_pot(Instant::now());
 
         if self.config.game_mode == GameMode::LastManStanding
             && self.arena_state == ArenaState::NotAccepting
@@ -1656,5 +1704,96 @@ mod tests
             assert_eq!(players["a"].elo() > 1500.0, rated);
             assert_eq!(players["b"].elo() < 1500.0, rated);
         }
+    }
+
+    /// A pot game between `a` and `b`, and where its result arrives.
+    fn pot_game() -> (GameServer, tokio::sync::mpsc::UnboundedReceiver<crate::game::pot::PotResult>)
+    {
+        use crate::server::{
+            match_server,
+            tests::test_player,
+        };
+
+        let (sender, results) = tokio::sync::mpsc::unbounded_channel();
+        let mut game = match_server([test_player("a"), test_player("b")], true);
+        let players = ["a", "b"].map(str::to_string);
+        game.pot = Some(PotRules::new("0x1".to_string(), players, sender, Instant::now()));
+        (game, results)
+    }
+
+    fn join(game: &mut GameServer, uid: &str) -> u32
+    {
+        game.add_player(None, -1, String::new(), String::new(), uid.to_string())
+    }
+
+    #[test]
+    #[ignore = "needs the local MySQL container"]
+    fn a_player_waiting_alone_does_not_start_or_win_a_pot_game()
+    {
+        let mut ws_server = ws_server();
+        for offset in 0..3 {
+            let (mut game, mut results) = pot_game();
+            let id = join(&mut game, "a");
+            if let GenericEntity::Tank(t) = &mut *game.entities[&id].borrow_mut() {
+                t.base_entity.ticks = t.spawning_tick + seconds_to_ticks!(120) as u32 - offset;
+            }
+            tick(&mut game, &mut ws_server);
+            assert!(!game.pot.as_ref().unwrap().has_started());
+            assert!(game.arena_state == ArenaState::Open);
+            assert!(results.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the local MySQL container"]
+    fn a_pot_game_reports_its_result_and_closes()
+    {
+        let mut ws_server = ws_server();
+        let minutes = |minutes: u64| Instant::now() + std::time::Duration::from_secs(minutes * 60);
+        let (mut game, mut results) = pot_game();
+        let ids = ["a", "b"].map(|uid| join(&mut game, uid));
+        game.tick_pot(Instant::now());
+        assert!(game.pot.as_ref().unwrap().has_started());
+
+        // The host leaves in the middle of a round, which costs them the round and then the game.
+        game.delete_entity(ids[0]);
+        if let GenericEntity::Tank(t) = &mut *game.entities[&ids[1]].borrow_mut() {
+            t.is_in_1v1 = true;
+        }
+        tick(&mut game, &mut ws_server);
+        let GameMode::Ranked(players) = &game.config.game_mode else { panic!() };
+        assert_eq!((players["a"].score_1v1, players["b"].score_1v1), (0, 1));
+        assert!(results.try_recv().is_err());
+
+        join(&mut game, "b");
+        game.tick_pot(minutes(1));
+        assert_eq!(results.try_recv().unwrap().winner, Winner::Opponent);
+        assert!(matches!(game.arena_state, ArenaState::Closing(_)));
+        game.tick_pot(minutes(30));
+        assert!(results.try_recv().is_err());
+    }
+
+    #[test]
+    #[ignore = "needs the local MySQL container"]
+    fn winning_the_sixth_round_wins_the_pot()
+    {
+        let mut ws_server = ws_server();
+        let (mut game, mut results) = pot_game();
+        if let GameMode::Ranked(players) = &mut game.config.game_mode {
+            players.get_mut("a").unwrap().score_1v1 = 5;
+            players.get_mut("b").unwrap().identity_idx = 5;
+        }
+        let ids = ["a", "b"].map(|uid| join(&mut game, uid));
+        for (id, alive) in ids.into_iter().zip([true, false]) {
+            if let GenericEntity::Tank(t) = &mut *game.entities[&id].borrow_mut() {
+                t.is_in_1v1 = true;
+                t.base_entity.alive = alive;
+            }
+        }
+        tick(&mut game, &mut ws_server);
+        let result = results.try_recv().unwrap();
+        assert_eq!((result.match_id.as_str(), result.winner), ("0x1", Winner::Host));
+        // The loser can still reconnect while the arena closes.
+        join(&mut game, "b");
     }
 }

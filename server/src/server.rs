@@ -927,6 +927,8 @@ impl Server
                         .iter_mut()
                         .filter(|(id, game_server)| {
                             ((game_server.config.game_mode != GameMode::FFA)
+                                // Pot games stay until they have a result.
+                                && game_server.pot.is_none()
                                 && (game_server
                                     .last_tick
                                     .duration_since(game_server.creation_tick))

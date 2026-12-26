@@ -700,6 +700,8 @@ impl TankEntity
                 ));
             } else if self.spawning_tick + seconds_to_ticks!(120) as u32 == self.base_entity.ticks
                 && !self.ready
+                // A round cannot start for one player alone.
+                && self.opponent.is_some_and(|opponent| entities.contains_key(&opponent))
             {
                 self.notifications.push((
                     "You have automatically become ready.".to_string(),
