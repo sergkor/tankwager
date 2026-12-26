@@ -90,7 +90,7 @@ opponent can claim 8.009593 right after joining.
    arrives.
 4. **Sign exactly one result per match, and submit it promptly.** If you signed two, whichever is submitted first counts.
 
-The server has not been connected to this contract yet.
+The [signing service](../settler/README.md) does the signing and submitting. The game server does not use it yet.
 
 ## Deploy to Base Sepolia
 

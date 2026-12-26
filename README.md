@@ -13,6 +13,10 @@ See [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md) to run and test the game locally.
 
 See [contracts/README.md](contracts/README.md) for the match escrow and how to deploy it to Base Sepolia. It is an unaudited prototype, and the game does not use it yet.
 
+## Signing service
+
+See [settler/README.md](settler/README.md) for the service that signs match tickets and results for the contract. The game does not use it yet.
+
 ## Mechanics/Features
 - Free 1v1 invitations by link or from the list of open games, no login needed
 - Auto Level Up (press K)
