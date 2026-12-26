@@ -5,7 +5,7 @@
   "scripts": {
     "build": "forge build",
     "test": "forge test",
-    "test:ts": "forge build && tsc --noEmit && node --import tsx --test ts/signResult.test.ts"
+    "test:ts": "forge build && tsc --noEmit && node --import tsx --test ts/signatures.test.ts"
   },
   "devDependencies": {
     "@openzeppelin/contracts": "5.6.1",
