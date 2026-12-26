@@ -133,7 +133,7 @@ The server tests need the MySQL container. They use a separate `tankwager_test` 
 (cd server && cargo test --locked -- --include-ignored)
 ```
 
-The browser tests need the server and client running. They use throwaway wallets and take about 90 seconds, because the 1v1 test waits for a forfeit. They also simulate Google with a local test key, so put these lines in `server/tokens.txt` in place of `GOOGLE_CLIENT_ID=` and restart the server first:
+The browser tests need the server and client running. They use throwaway wallets and take a few minutes, because some tests wait for a forfeit. They need an internet connection, to fetch the client's libraries once per run. They also simulate Google with a local test key, so put these lines in `server/tokens.txt` in place of `GOOGLE_CLIENT_ID=` and restart the server first:
 
 ```
 GOOGLE_CLIENT_ID= e2e.apps.googleusercontent.com
@@ -166,18 +166,22 @@ Both should return `200`. `/servers` should list one `FFA` server.
 
 For multiplayer, open a second browser window and join with another name.
 
+To try a free 1v1, open **1v1**, click **Invite a player**, then **Create invitation**, and open the link in a second browser profile. Accept there, then both click **Play** and tick **Ready**. Tabs of one profile count as the same player, so they cannot play each other.
+
 ### What each login unlocks
 
-| Signed in with | Arena | Sandboxes, 1v1, ELO and a registered name |
+| Signed in with | Arena, sandboxes and free 1v1 invitations | Registered name, ELO and ranked 1v1 |
 |---|---|---|
-| Nothing, or Google only | Yes | No |
-| A wallet, or Google with a linked wallet | Yes | Yes |
+| Nothing | Yes | No |
+| Google or a wallet | Yes | Yes |
+
+A guest can host one sandbox per IP address. One IP address can have 5 running free games at a time, counted by the address of the player who invited. Linking a wallet and a Google login merges two accounts, but not if both already have a name.
 
 ### Wallet login
 
 1. Install a browser wallet such as MetaMask. An empty account is enough; logging in is free.
 2. Click **Connect wallet**, approve the connection and sign the message.
-3. Choose a player name. **Log out** appears, and **New** can now create a sandbox.
+3. Choose a player name. **Log out** appears.
 4. Reload the page. You should still be logged in.
 
 To try a 1v1 by hand, log in with a different wallet in a second browser profile.
@@ -187,8 +191,8 @@ To try a 1v1 by hand, log in with a different wallet in a second browser profile
 1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create an OAuth client of type **Web application**. If you have no project yet, first follow steps 1 and 2 of "Google login" in [DEPLOYMENT.md](DEPLOYMENT.md#google-login).
 2. Under **Authorized JavaScript origins**, add `http://localhost` and `http://localhost:3000`. No redirect address or client secret is needed.
 3. Set `GOOGLE_CLIENT_ID` in `server/tokens.txt` to the client ID, remove any `GOOGLE_KEYS_URL` line, and restart the server.
-4. Open <http://localhost:3000> (not `127.0.0.1`), click **Sign in with Google** and use Google's button. **New** and **1v1** stay locked.
-5. Click **Connect wallet**. This links the wallet and unlocks everything. Google alone now signs in to the same account.
+4. Open <http://localhost:3000> (not `127.0.0.1`), click **Sign in with Google** and use Google's button. Then choose a player name.
+5. Click **Connect wallet**. This links the wallet. Google alone now signs in to the same account.
 
 The escrow contract is in [contracts/](../contracts/README.md). The game is not connected to it yet, so matches have no stakes or payouts.
 

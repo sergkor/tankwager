@@ -332,7 +332,7 @@ Google login is optional: with an empty `GOOGLE_CLIENT_ID`, the button is hidden
 
    The first should show your client ID, and the second `200`.
 
-9. Open <https://tankwager.win>, click **Sign in with Google** and use Google's button. **Log out** appears, while **New** and **1v1** stay locked until you connect a wallet.
+9. Open <https://tankwager.win>, click **Sign in with Google** and use Google's button. **Log out** appears and you can choose a player name.
 
 For local testing, create a second client in the same project with the origins `http://localhost` and `http://localhost:3000`, so the live client does not accept local addresses. Then follow "Google login" in [LOCAL_SETUP.md](LOCAL_SETUP.md#google-login).
 
