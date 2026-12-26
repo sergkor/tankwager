@@ -104,7 +104,7 @@ use super::{
 pub struct CloseReason(u16, String);
 
 /// A struct representing a player connection.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Debug)]
 pub struct PlayerConnection
 {
     /// The player's IP.
@@ -115,6 +115,21 @@ pub struct PlayerConnection
     pub uid: String,
     /// The player's user data.
     pub user_data: Option<UserData>,
+}
+
+impl PlayerConnection
+{
+    /// Whether a ban of this connection also covers another one. Guests can change their ID, so
+    /// the same device on the same IP is enough.
+    pub fn bans(&self, other: &PlayerConnection) -> bool
+    {
+        let same_player = !self.uid.is_empty() && self.uid == other.uid;
+        // Without a fingerprint, the IP alone would ban a whole network.
+        let same_device = !self.fingerprint.is_empty()
+            && self.fingerprint == other.fingerprint
+            && self.ip == other.ip;
+        same_player || same_device
+    }
 }
 
 /// A struct which represents a WebSocket client.
@@ -439,12 +454,10 @@ async fn on_message(
         Ok(ServerBound::Spawn) => {
             let (name, fingerprint, cipher) = packets::parse_spawn_packet(&mut stream)?;
             let mut uid = String::new();
-            let mut user_data: Option<UserData> = None;
-
             let mut new_id: Option<u32> = None;
 
             {
-                let mut ip = String::new();
+                let connection: PlayerConnection;
                 let mut needs_close: Option<(bool, CloseReason)> = None;
 
                 {
@@ -453,11 +466,9 @@ async fn on_message(
                         return Err(true);
                     }
 
-                    ip.clone_from(&ws_client.connection.ip);
-
                     ws_client.connection.fingerprint.clone_from(&fingerprint);
                     uid.clone_from(&ws_client.connection.uid);
-                    user_data.clone_from(&ws_client.connection.user_data);
+                    connection = ws_client.connection.clone();
                 }
 
                 if config::PRODUCTION {
@@ -488,12 +499,7 @@ async fn on_message(
                     if needs_close.is_none() {
                         if let Some(game_server) =
                             full_server.game_servers.get_mut(&game_server_key)
-                            && game_server.banned_connections.contains(&PlayerConnection {
-                                fingerprint: fingerprint.clone(),
-                                uid: uid.clone(),
-                                ip,
-                                user_data,
-                            })
+                            && game_server.banned_connections.iter().any(|ban| ban.bans(&connection))
                         {
                             needs_close = Some((
                                 false,
@@ -1314,5 +1320,72 @@ pub async fn on_close(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests
+{
+    use super::*;
+    use crate::server::tests::test_player;
+
+    fn connection(uid: &str, ip: &str, fingerprint: &str) -> PlayerConnection
+    {
+        PlayerConnection {
+            ip: ip.to_string(),
+            fingerprint: fingerprint.to_string(),
+            uid: uid.to_string(),
+            user_data: None,
+        }
+    }
+
+    #[test]
+    fn a_ban_follows_the_player_id()
+    {
+        let ban = connection("guest:1", "192.0.2.1", "device");
+        assert!(ban.bans(&connection("guest:1", "192.0.2.2", "other device")));
+        assert!(!ban.bans(&connection("guest:2", "192.0.2.2", "other device")));
+    }
+
+    #[test]
+    fn a_ban_survives_a_changed_elo()
+    {
+        let mut ban = connection("account", "192.0.2.1", "device");
+        ban.user_data = Some(test_player("account").user_data);
+        let mut later = ban.clone();
+        later.user_data.as_mut().unwrap().elo[0].rating += 10.0;
+        assert!(ban.bans(&later));
+    }
+
+    #[test]
+    fn a_ban_survives_logging_out_or_a_new_guest_id()
+    {
+        let ban = connection("account", "192.0.2.1", "device");
+        assert!(ban.bans(&connection("", "192.0.2.1", "device")));
+        assert!(ban.bans(&connection("guest:1", "192.0.2.1", "device")));
+    }
+
+    #[test]
+    fn a_ban_needs_both_the_address_and_the_device()
+    {
+        let ban = connection("guest:1", "192.0.2.1", "device");
+        assert!(!ban.bans(&connection("guest:2", "192.0.2.1", "other device")));
+        assert!(!ban.bans(&connection("guest:2", "192.0.2.2", "device")));
+    }
+
+    #[test]
+    fn an_empty_player_id_matches_nobody()
+    {
+        let ban = connection("", "192.0.2.1", "device");
+        assert!(!ban.bans(&connection("", "192.0.2.2", "other device")));
+    }
+
+    #[test]
+    fn a_missing_fingerprint_does_not_ban_a_whole_address()
+    {
+        let ban = connection("guest:1", "192.0.2.1", "");
+        assert!(!ban.bans(&connection("guest:2", "192.0.2.1", "")));
+        assert!(!connection("", "192.0.2.1", "").bans(&connection("", "192.0.2.1", "")));
+        assert!(ban.bans(&connection("guest:1", "192.0.2.2", "")));
     }
 }
