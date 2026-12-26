@@ -253,6 +253,8 @@ export default class WebSocketManager
     {
         const elements = this.client.tankwager_elements;
         elements.invites.match_found();
+        // A match that has just ended must not send this one back to the menu.
+        this.should_reconnect = false;
         elements.team.innerText = "Match found!";
         elements.menu_scoring.style.display = "none";
         elements.menu_1v1.style.display = "block";
@@ -299,6 +301,8 @@ export default class WebSocketManager
     public reconnect(url: string): void
     {
         this.match_over = false;
+        // Nor may it close a search or a waiting invitation.
+        if (url.includes("/1v1")) this.should_reconnect = false;
         if (this.tankwager_connection?.readyState === 1)
         {
             // Otherwise a late close event of the old connection hides the new one.

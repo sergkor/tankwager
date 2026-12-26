@@ -17,6 +17,8 @@ interface Invite
 
 const REFRESH_INTERVAL: number = 5_000;
 const RETRY_DELAY: number = 2_000;
+/** A connection open this long was not part of a series of drops. */
+const STABLE_AFTER: number = 10_000;
 const EXPIRED: string = "This invitation was already accepted, or it has expired.";
 
 const BUSY: string = "Finish or leave your current 1v1 first.";
@@ -32,7 +34,7 @@ export default class InviteMenu
 
     /** Whether a dialog to create or accept an invitation is open. */
     private asking: boolean = false;
-    /** Whether the waiting connection has been retried since it last opened. */
+    /** Whether the waiting connection has been retried, and has not been stable since. */
     private retried: boolean = false;
 
     public constructor(private readonly client: Client)
@@ -83,11 +85,13 @@ export default class InviteMenu
         if (this.asking) window.Swal.close();
     }
 
-    /** Checks again after a dialog, and gives up a ranked search. False if a match got there first. */
+    /** Checks again after a dialog, and leaves a ranked search or a finished match. False during a match. */
     private leave_search(): boolean
     {
         if (this.refused()) return false;
-        if (this.client.tankwager_connection.is_searching) this.client.tankwager_elements.abandon_search();
+        const elements = this.client.tankwager_elements;
+        // Not for an invitation link opened over the Scoring tab.
+        if (elements.ranked.classList.contains("selected")) elements.abandon_search();
         return true;
     }
 
@@ -194,9 +198,13 @@ export default class InviteMenu
         window.location.hash = `invite=${id}`;
         /** @ts-ignore */
         connection.reconnect(`${SERVER_URLS[connection.preferred_region]}/1v1/invite?id=${id}`);
-        connection.tankwager_connection!.addEventListener("open", () =>
+        const socket = connection.tankwager_connection!;
+        socket.addEventListener("open", () =>
         {
-            this.retried = false;
+            setTimeout(() =>
+            {
+                if (connection.tankwager_connection === socket && socket.readyState === WebSocket.OPEN) this.retried = false;
+            }, STABLE_AFTER);
             this.show_link(id);
         });
     }

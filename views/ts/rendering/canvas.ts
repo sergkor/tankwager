@@ -819,8 +819,11 @@ export default class Canvas
 
     public add_notification(notification: { message: string, r: number, g: number, b: number, id?: number }): void
     {
-        // The messages which decide a 1v1.
-        if (/has won the game 6-|You won the game!|no ELO changes/.test(notification.message)) this.client.tankwager_connection.match_over = true;
+        // The messages which decide a 1v1. Whole messages, because others contain player names.
+        if (/^(You won the game!|The game will end with no ELO changes\.|.* has won the game 6-\d!)$/.test(notification.message))
+        {
+            this.client.tankwager_connection.match_over = true;
+        }
 
         if (notification.message.includes("killed")) this.client.entity.kills++;
         else if (notification.message.includes("has won the game 6-"))

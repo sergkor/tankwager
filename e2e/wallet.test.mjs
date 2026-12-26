@@ -155,6 +155,49 @@ async function assert_menu_reset(page)
     await page.locator("#set").waitFor(); // The team is back.
 }
 
+/**
+ * A free match which `winner` has just won, because the opponent left. Nobody pressed Ready, so no round
+ * was played. The server takes about 70 seconds to decide it, and closes the game 5 seconds later.
+ */
+async function win_by_forfeit()
+{
+    const [winner, loser] = [await open({ wallet: null }), await open({ wallet: null })];
+    await open_1v1(winner.page);
+    await winner.page.click("#invite-player");
+    await winner.page.click(".swal2-confirm");
+    await winner.page.getByText("Waiting for an opponent").waitFor();
+    await loser.page.goto(await winner.page.locator(".swal2-input").inputValue());
+    await loser.page.reload();
+    await loser.page.getByText("invites you to a free 1v1").waitFor();
+    await loser.page.click(".swal2-confirm");
+    for (const { page } of [winner, loser])
+    {
+        await page.getByText("Match found!").waitFor({ timeout: 20_000 });
+        await page.waitForTimeout(1_000);
+        await page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
+        await spawn(page, "player");
+    }
+    await loser.context.close();
+    // Set by the "Arena closed" message, which comes together with the result.
+    await winner.page.waitForFunction(() => window.client.tankwager_connection.should_reconnect, null, { timeout: 100_000 });
+    return winner;
+}
+
+/** Leaves the death screen. */
+async function to_menu(page)
+{
+    await page.waitForFunction(() => window.client.tankwager_canvas.phase === 2); // RenderPhase.Dead
+    await page.keyboard.press("Enter");
+    await page.locator(".container.show").waitFor();
+}
+
+/** The connection the game is using now. */
+const connection = page => page.evaluate(() =>
+{
+    const socket = window.client.tankwager_connection.tankwager_connection;
+    return { url: socket.url, open: socket.readyState === WebSocket.OPEN };
+});
+
 /** The status of an API request or WebSocket handshake made with this browser's cookies. */
 async function status_of(context, method, path)
 {
@@ -466,6 +509,9 @@ describe("wallet login", { concurrency: 3 }, () =>
         await host.page.reload();
         await host.page.getByText("Match found!").waitFor();
         await host.page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
+        // An opponent's name cannot pass for the result.
+        await host.page.evaluate(() => window.client.tankwager_canvas.add_notification(
+            { message: "no ELO changes has won the round!", r: 0, g: 255, b: 0 }));
         await host.page.click("#invite-player");
         await host.page.getByText("Finish or leave your current 1v1 first.").waitFor();
         await host.page.click(".swal2-confirm");
@@ -479,6 +525,7 @@ describe("wallet login", { concurrency: 3 }, () =>
         await late.page.goto(link);
         await late.page.reload();
         await late.page.getByText("This invitation was already accepted, or it has expired.").waitFor();
+        for (const { context } of [host, guest, late]) await context.close();
     });
 
     it("lists public games and removes cancelled ones", async () =>
@@ -502,7 +549,7 @@ describe("wallet login", { concurrency: 3 }, () =>
         assert.deepEqual([...host.log.errors, ...guest.log.errors], []);
     });
 
-    it("keeps an invitation through lost connections and a late cancel", { timeout: 60_000 }, async () =>
+    it("keeps an invitation through lost connections and a late cancel", { timeout: 90_000 }, async () =>
     {
         const host = await open({ wallet: null });
         // Keeps the waiting connection, so the test can drop it or make the next one be refused.
@@ -529,13 +576,29 @@ describe("wallet login", { concurrency: 3 }, () =>
         const link = await host.page.locator(".swal2-input").inputValue();
         const drop = () => host.page.evaluate(() => window.waiting_socket.close());
 
+        const reconnects = async () =>
+        {
+            const again = host.page.waitForEvent("websocket", socket => socket.url().includes("/1v1/invite"));
+            await drop();
+            await again;
+            await host.page.getByText("Waiting for an opponent").waitFor();
+        };
+
         // It reconnects once by itself.
-        const again = host.page.waitForEvent("websocket", socket => socket.url().includes("/1v1/invite"));
+        await reconnects();
+
+        // A connection that drops again straight away is not retried without end.
         await drop();
-        await again;
+        await host.page.getByText("The connection to your invitation was lost.").waitFor();
+        await host.page.getByRole("button", { name: "Reconnect" }).click();
         await host.page.getByText("Waiting for an opponent").waitFor();
 
-        // When that fails too, the host can reconnect.
+        // One that stayed open for a while is retried again.
+        await host.page.waitForTimeout(11_000);
+        await reconnects();
+
+        // When the retry fails, the host can reconnect.
+        await host.page.waitForTimeout(11_000);
         await host.page.evaluate(() => { window.refuse = true; });
         await drop();
         await host.page.getByText("The connection to your invitation was lost.").waitFor();
@@ -575,6 +638,82 @@ describe("wallet login", { concurrency: 3 }, () =>
         await host.page.getByText("Match found!").waitFor();
         assert.match(host.page.url(), /ranked=true&rated=false/);
         assert.deepEqual([...host.log.errors, ...guest.log.errors], []);
+        for (const { context } of [host, guest]) await context.close();
+    });
+});
+
+// Alone, because the server allows each address only five open invitations and five free games.
+describe("after a finished match", () =>
+{
+    it("lets winners invite and join before the finished game closes", { timeout: 150_000 }, async () =>
+    {
+        const friend = await open({ wallet: null });
+        const friend_name = random_name();
+        await open_1v1(friend.page);
+        await friend.page.fill("#name", friend_name);
+        await friend.page.click("#invite-player");
+        await friend.page.locator(".swal2-checkbox input").check({ force: true });
+        await friend.page.click(".swal2-confirm");
+        await friend.page.getByText("Waiting for an opponent").waitFor();
+
+        let inviter;
+        await Promise.all(
+        [
+            // One winner invites straight away.
+            (async () =>
+            {
+                inviter = await win_by_forfeit();
+                const { page } = inviter;
+                await to_menu(page);
+                await page.click("#invite-player");
+                await page.click(".swal2-confirm");
+                await page.getByText("Waiting for an opponent").waitFor();
+                await page.waitForTimeout(8_000); // The finished game has closed by now.
+                const { url, open: is_open } = await connection(page);
+                assert.ok(url.includes("/1v1/invite") && is_open, "the waiting connection was closed");
+            })(),
+            // Another accepts an invitation straight away.
+            (async () =>
+            {
+                const { page } = await win_by_forfeit();
+                await to_menu(page);
+                await page.evaluate(() => window.client.tankwager_elements.invites.refresh()); // Instead of waiting for the timer.
+                await page.locator(".invite-entry", { hasText: friend_name }).getByRole("button").click();
+                await page.click(".swal2-confirm");
+                await page.getByText("Match found!").waitFor();
+                await friend.page.getByText("Match found!").waitFor();
+                await page.waitForTimeout(8_000);
+                const { url, open: is_open } = await connection(page);
+                assert.ok(url.includes("/scoring") && is_open, "the new match was closed");
+            })(),
+            // A third does neither, and lands on the 1v1 menu as before.
+            (async () =>
+            {
+                const { page } = await win_by_forfeit();
+                await page.getByText("The ID you entered is invalid").waitFor();
+                await page.click(".swal2-confirm");
+                await page.locator("[id='1v1'].selected").waitFor();
+                await assert_menu_reset(page);
+            })()
+        ]);
+
+        // Cancelling leaves the menu ready for matchmaking, and the next invitation works.
+        const { page, log } = inviter;
+        const arena = page.waitForEvent("websocket", socket => socket.url().includes("/scoring"));
+        await page.click(".swal2-cancel");
+        await arena;
+        await assert_menu_reset(page);
+        await page.click("#invite-player");
+        await page.click(".swal2-confirm");
+        await page.getByText("Waiting for an opponent").waitFor();
+        const other = await open({ wallet: null });
+        await other.page.goto(await page.locator(".swal2-input").inputValue());
+        await other.page.reload();
+        await other.page.getByText("invites you to a free 1v1").waitFor();
+        await other.page.click(".swal2-confirm");
+        await other.page.getByText("Match found!").waitFor();
+        await page.getByText("Match found!").waitFor();
+        assert.deepEqual(log.errors, []);
     });
 });
 
