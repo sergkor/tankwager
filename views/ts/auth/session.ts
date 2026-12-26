@@ -58,7 +58,7 @@ const session =
     {
         const response = await post("/auth/logout", {});
         if (!response.ok) throw new Error("Could not log out. Please try again.");
-        // Guests cannot stay in a sandbox, so go back to the arena.
+        // The address may name a match or an invitation of this account, which a guest cannot continue.
         window.location.hash = "";
         user = null;
         listener(user);
@@ -72,7 +72,7 @@ const session =
         {
             const [config, me] = await Promise.all(["/auth/config", "/auth/me"].map(path =>
                 fetch(API_URL + path, { credentials: "include" })));
-            if (config.ok) ({ google_client_id: session.google_client_id, guest_id: session.guest_id } = await config.json());
+            if (config.ok) ({ google_client_id: session.google_client_id, guest_id: session.guest_id = null } = await config.json());
             if (me.ok) restored = await me.json();
         }
         catch (_) {}
