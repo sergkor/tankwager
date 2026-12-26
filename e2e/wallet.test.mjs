@@ -45,6 +45,36 @@ const GOOGLE_SCRIPT = `
         }
     } } };`;
 
+// The game's libraries come from these sites. Each file is fetched once and served from memory.
+const LIBRARY_HOSTS = ["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "code.jquery.com"];
+const libraries = new Map();
+
+async function fetch_libraries()
+{
+    const html = await (await fetch(CLIENT)).text();
+    const urls = [...html.matchAll(/(?:src|href)="(https:[^"]+)"/g)].map(match => match[1]);
+    await Promise.all(urls.filter(url => LIBRARY_HOSTS.includes(new URL(url).hostname)).map(async url =>
+    {
+        const response = await fetch(url);
+        assert.ok(response.ok, `${url} answered ${response.status}`);
+        libraries.set(url, { contentType: response.headers.get("content-type"), body: Buffer.from(await response.arrayBuffer()) });
+    }));
+}
+
+/**
+ * A browser context that never waits for an outside site, because a slow one would hold up `goto`.
+ * Libraries are the real files. Fonts, the video and other decoration are empty.
+ */
+async function new_context(options)
+{
+    const context = await browser.newContext(options);
+    const local = ["127.0.0.1", new URL(CLIENT).hostname];
+    const types = { document: "text/html", script: "text/javascript", stylesheet: "text/css" };
+    await context.route(url => !local.includes(url.hostname), route => route.fulfill(
+        libraries.get(route.request().url()) ?? { contentType: types[route.request().resourceType()] ?? "text/plain", body: "" }));
+    return context;
+}
+
 let browser;
 let keys_server;
 // The production client disconnects browsers that announce they are automated.
@@ -52,6 +82,7 @@ before(async () =>
 {
     keys_server = createServer((_, response) => response.setHeader("Cache-Control", "max-age=3600").end(google_keys)).listen(KEYS_PORT, "127.0.0.1");
     keys_server.on("error", () => {}); // Another test run is already serving the same keys.
+    await fetch_libraries();
     browser = await chromium.launch({ args: ["--disable-blink-features=AutomationControlled"] });
 });
 after(async () =>
@@ -63,7 +94,7 @@ after(async () =>
 /** Opens the game as a new visitor. `sign` replaces the wallet's signing, and `wallet: null` means no wallet. */
 async function open({ wallet = Wallet.createRandom(), sign = message => wallet.signMessage(message), google_sub = randomBytes(8).toString("hex") } = {})
 {
-    const context = await browser.newContext();
+    const context = await new_context();
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
     const log = { urls: [], bodies: [], errors: [] };
@@ -408,7 +439,7 @@ describe("wallet login", { concurrency: 3 }, () =>
         await register(page);
 
         const [arena] = (await (await fetch(`${SERVER}/servers`)).json()).filter(server => !server.host);
-        const guest = await browser.newContext();
+        const guest = await new_context();
         const checks =
         [
             ["GET", `/scoring?id=${arena.id}`, 101, 101],
@@ -596,7 +627,7 @@ describe("wallet login", { concurrency: 3 }, () =>
         const host = await log_in();
         await open_1v1(host.page);
         await host.page.click("#invite-player");
-        await host.page.locator(".swal2-checkbox input").check({ force: true });
+        await host.page.locator(".swal2-checkbox input").check();
         await host.page.click(".swal2-confirm");
         await host.page.getByText("Waiting for an opponent").waitFor();
 
@@ -715,7 +746,7 @@ describe("after a finished match", () =>
         await open_1v1(friend.page);
         await friend.page.fill("#name", friend_name);
         await friend.page.click("#invite-player");
-        await friend.page.locator(".swal2-checkbox input").check({ force: true });
+        await friend.page.locator(".swal2-checkbox input").check();
         await friend.page.click(".swal2-confirm");
         await friend.page.getByText("Waiting for an opponent").waitFor();
 
@@ -817,7 +848,7 @@ describe("spectator mode", { concurrency: 2 }, () =>
     for (const mobile of [false, true])
         it(`tells ${mobile ? "mobile" : "desktop"} players in FFA how to leave, and lets them respawn`, async () =>
         {
-            const context = await browser.newContext(mobile ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, userAgent: IPHONE } : { viewport: { width: 1280, height: 720 } });
+            const context = await new_context(mobile ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, userAgent: IPHONE } : { viewport: { width: 1280, height: 720 } });
             const page = await context.newPage();
             page.setDefaultTimeout(10_000);
 
