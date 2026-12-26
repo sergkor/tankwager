@@ -68,7 +68,7 @@ Wait until it accepts connections, usually under a minute:
 until docker exec tankwager-mysql mysql -h127.0.0.1 -uroot -plocaldev -e 'SELECT 1' >/dev/null 2>&1; do sleep 1; done; echo ready
 ```
 
-There is nothing to import. The server creates its tables (`USERS`, `ACCOUNTS` and `SESSIONS`) when it starts, and the arena when it runs. Accounts appear when players log in.
+There is nothing to import. The server creates its tables (`USERS`, `ACCOUNTS`, `SESSIONS`, `POT_MATCHES` and `POT_SEATS`) when it starts, and the arena when it runs. Accounts appear when players log in.
 
 If the container already exists, for example after a reboot, run `docker start tankwager-mysql` instead.
 
@@ -88,6 +88,7 @@ EOF
 | `MYSQL_IP`, `MYSQL_PASSWORD` | Must match the container above. `MYSQL_USER` is not needed locally, where it defaults to `root` |
 | `ALLOWED_ORIGINS` | Sites players may log in from, separated by commas |
 | `GOOGLE_CLIENT_ID` | Empty hides Google login. See [Google login](#google-login) to turn it on |
+| `SETTLER_URL`, `SETTLER_SECRET` | Leave both out to play without USDC. Otherwise the address and `SHARED_SECRET` of the [signing service](../settler/README.md). The server does not start with only one of them |
 
 Write one `KEY= value` per line. The file is gitignored; never commit real keys. No other file needs filling in: `server/script.json` is in the repository, and `.env` is not needed.
 

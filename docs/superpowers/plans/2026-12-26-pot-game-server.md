@@ -36,7 +36,7 @@
 
 | Request | Answer |
 |---|---|
-| `GET /pots/config` | `{enabled, available, chain_id, escrow, usdc, min_deposit, max_deposit, paused}` |
+| `GET /pots/config` | `{enabled, escrow}`, where `escrow` is the signing service's `/status`, or null while it is unavailable |
 | `GET /pots` | Listed games whose host is waiting and whose seat is free |
 | `GET /pots/mine` | The player's own games that are not finished, and their latest results |
 | `POST /pots` `{tanks, listed}` | `{id, elo, expires_at, signature}`, the host's ticket |
@@ -48,7 +48,7 @@
 
 ## Tasks
 
-- [ ] **1. Game rules.** `server/src/game/pot.rs`, `game/server.rs`, `game/entity/tank_entity.rs`, `server.rs`. Produces `PotRules::new(match_id, [host, opponent], results, now)`, `GameServer.pot` and `PotResult {match_id, winner}`. Tests: every row of the spec's rules table, exactly one result, and a player waiting alone.
-- [ ] **2. Signing service client and records.** `server/src/pots/settler.rs`, `store.rs`. Tests: seat races, ticket limits, one result only.
-- [ ] **3. Service and routes.** `server/src/pots/mod.rs`, `routes.rs`, `server.rs`. Tests against a fake signing service: a full game, late deposits, a returned ticket, cancellation, outages, retries and restarts.
-- [ ] **4. Documentation.** `docs/LOCAL_SETUP.md`: the two settings. The deployment guide follows in 3c.
+- [x] **1. Game rules.** `server/src/game/pot.rs`, `game/server.rs`, `game/entity/tank_entity.rs`, `server.rs`. Produces `PotRules::new(match_id, [host, opponent], results, now)`, `GameServer.pot` and `PotResult {match_id, winner}`. Tests: every row of the spec's rules table, exactly one result, and a player waiting alone.
+- [x] **2. Signing service client and records.** `server/src/pots/settler.rs`, `store.rs`. Tests: seat races, ticket limits, one result only.
+- [x] **3. Service and routes.** `server/src/pots/mod.rs`, `routes.rs`, `server.rs`. Tests against a fake signing service: a full game, late deposits, a returned ticket, cancellation, outages, retries and restarts.
+- [x] **4. Documentation.** `docs/LOCAL_SETUP.md`: the two settings. The deployment guide follows in 3c.
