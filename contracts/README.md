@@ -90,7 +90,7 @@ opponent can claim 8.009593 right after joining.
    arrives.
 4. **Sign exactly one result per match, and submit it promptly.** If you signed two, whichever is submitted first counts.
 
-The [signing service](../settler/README.md) does the signing and submitting. The game server does not use it yet.
+The [signing service](../settler/README.md) does the signing and submitting for the game server.
 
 ## Deploy to Base Sepolia
 
@@ -103,7 +103,7 @@ Base Sepolia is Base's test network (chain ID `84532`). Its ETH and USDC are fre
 | --- | --- | --- |
 | `DEPLOYER_PRIVATE_KEY` | Pays for the deployment and gets no rights over the contract. Use a new throwaway wallet. | Base Sepolia ETH |
 | `OWNER_ADDRESS` | Can pause new matches and change settings. Keep its key safe. | ETH only to change settings |
-| `SIGNER_ADDRESS` | The wallet that signs tickets and results. The signing service will need its key later. | Nothing |
+| `SIGNER_ADDRESS` | The wallet that signs tickets and results. The [signing service](../settler/README.md) needs its key. | Nothing |
 | `COLLECTOR_ADDRESS` | Receives the 2% fee on winnings. | Nothing |
 
 Use a different wallet for each. `cast wallet new` creates one and prints its address and private key.
@@ -177,8 +177,8 @@ forge verify-contract "$ESCROW" src/PotEscrow.sol:PotEscrow --chain 84532 --cons
   --verifier etherscan --etherscan-api-key "$ETHERSCAN_API_KEY" --watch
 ```
 
-A match also needs tickets, which only the signer can issue. The signing service will do that. Until then, use
-[`ts/signatures.ts`](ts/signatures.ts) and test USDC for two player wallets from [Circle's faucet](https://faucet.circle.com).
+To play for USDC in the game, continue with [Games for USDC](../docs/DEPLOYMENT.md#games-for-usdc). Players get test USDC
+from [Circle's faucet](https://faucet.circle.com).
 
 ### If something goes wrong
 
@@ -195,7 +195,7 @@ Every deployment creates a new, separate contract. To replace one, `pause()` the
 | Function | Default | Limits |
 | --- | --- | --- |
 | `setDepositBounds` | 1 to 100 USDC | Minimum at least 0.01. Applies to new deposits, also in matches already open. |
-| `setTimeout` | 1 hour | 15 minutes to 24 hours. Applies to matches joined afterwards. |
+| `setTimeout` | 1 hour | 15 minutes to 24 hours. Applies to matches joined afterwards. Keep it well above 30 minutes, or the game server makes every game a draw. |
 | `setSigner` | From deployment | Unused tickets and results of the old signer stop working. |
 | `setCollector` | From deployment | Also applies to matches being played. |
 | `pause`, `unpause` | Not paused | |

@@ -450,6 +450,103 @@ These commands are for Debian or Ubuntu. If a hosting control panel manages ngin
 | `/servers` works but the game does not connect | The `Upgrade` and `Connection` lines are missing, or **WebSockets** is off in Cloudflare. |
 | `403` "This origin is not allowed." | Set `ALLOWED_ORIGINS= https://tankwager.win` in `server/tokens.txt` and restart the game server. |
 
+## Games for USDC
+
+Optional. Without the two settings in step 5, players see nothing about USDC and everything else works.
+
+**Use this only with test money.** The contract is not audited, and the signing service refuses every network except Base Sepolia and local test chains.
+
+1. Deploy the contract as described in [contracts/README.md](../contracts/README.md#deploy-to-base-sepolia), on your own computer. Note the contract's address and the signer's private key.
+
+2. Create one more wallet with `cast wallet new`. It pays for recording results. Send it a little Base Sepolia ETH, for example 0.01.
+
+3. On the VPS, install Node.js 18 or newer, then build the service. It gets its own user, so that the game server cannot read its keys:
+
+   ```sh
+   node --version
+   sudo useradd --system --no-create-home --shell /usr/sbin/nologin tankwager-settler
+   cd /opt/tankwager/settler
+   npm ci && npm run build
+   install -m 640 .env.example .env
+   sudo chown "$USER":tankwager-settler .env
+   openssl rand -hex 32   # for SHARED_SECRET
+   nano .env
+   ```
+
+   Fill in every setting. The comments in the file explain them. Never commit this file or send it to anyone.
+
+4. Create `/etc/systemd/system/tankwager-settler.service`. If `command -v node` does not print `/usr/bin/node`, change that path. It must not be in a home folder:
+
+   ```ini
+   [Unit]
+   Description=Tankwager signing service
+   Wants=network-online.target
+   After=network-online.target
+   StartLimitIntervalSec=0
+
+   [Service]
+   User=tankwager-settler
+   Group=tankwager-settler
+   WorkingDirectory=/opt/tankwager/settler
+   EnvironmentFile=/opt/tankwager/settler/.env
+   ExecStart=/usr/bin/node dist/settler/src/main.js
+   Restart=always
+   RestartSec=5
+
+   NoNewPrivileges=yes
+   ProtectSystem=strict
+   ProtectHome=yes
+   PrivateTmp=yes
+   PrivateDevices=yes
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   Start it:
+
+   ```sh
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now tankwager-settler
+   sudo journalctl -u tankwager-settler -n 5 --no-pager
+   ```
+
+   Expected: `Signing for 0x...` with the address of your contract. The service listens on this machine only, so nginx and the firewall need no change.
+
+5. Add the same secret to `server/tokens.txt`, and restart the game server:
+
+   ```
+   SETTLER_URL= http://127.0.0.1:8090
+   SETTLER_SECRET= <the value of SHARED_SECRET>
+   ```
+
+   ```sh
+   sudo systemctl restart tankwager
+   curl https://api.tankwager.win/pots/config
+   ```
+
+   Expected: `"enabled":true` and the address of your contract after `"escrow"`.
+
+6. Play one game with two of your own wallets, and claim. Each needs a little Base Sepolia ETH and test USDC from [Circle's faucet](https://faucet.circle.com).
+
+**Keep it running.** After an update, build the service again (`npm ci && npm run build`) and restart it with `sudo systemctl restart tankwager-settler`. Restarting the game server makes running games for USDC a draw, and both players keep their money.
+
+**To turn it off**, call `pause()` on the contract from the owner's wallet first. Players can then start no new games. Remove the two settings only after all games are over, because the game server needs them to record results. Until then, count the open ones:
+
+```sh
+sudo docker exec tankwager-mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot "$MYSQL_DATABASE" \
+  -e "SELECT status, COUNT(*) FROM POT_MATCHES GROUP BY status"'
+```
+
+Only `settled` and `cancelled` may remain, apart from `new` ones that nobody paid for. Players can always claim directly from the contract, for example on BaseScan.
+
+| Symptom | Fix |
+|---|---|
+| `"escrow":null` in `/pots/config` | The service is not running, the secrets differ, or the network is unavailable. Check both logs. |
+| The game server stops with a message about `SETTLER_URL` | Set both settings, or neither. |
+| Players are asked to send the result themselves | The wallet of `GAS_PRIVATE_KEY` has no ETH. Its address is in the service's first log line. |
+| `status=203/EXEC` for the service | The path of `node` in `ExecStart` is wrong. |
+
 ## Releasing changes
 
 The client and server deploy separately. When a change affects both, or changes `BUILD_ID`, update the server and push the client together. Players with the page already open need to reload it.

@@ -4,7 +4,8 @@ A small HTTP service that signs tickets and results for the [PotEscrow contract]
 the results. It keeps the keys out of the game server. It listens on this machine only, stores nothing, and refuses every
 chain except Base Sepolia and local test chains.
 
-**The game does not use it yet.**
+The game server uses it once `SETTLER_URL` and `SETTLER_SECRET` are set in `server/tokens.txt`. To run it on a server, see
+[DEPLOYMENT.md](../docs/DEPLOYMENT.md#games-for-usdc).
 
 ## Setup
 

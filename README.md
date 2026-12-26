@@ -11,14 +11,15 @@ See [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md) to run and test the game locally.
 
 ## Smart contract
 
-See [contracts/README.md](contracts/README.md) for the match escrow and how to deploy it to Base Sepolia. It is an unaudited prototype, and the game does not use it yet.
+See [contracts/README.md](contracts/README.md) for the contract that holds the USDC of 1v1 games, and how to deploy it to Base Sepolia. It is an unaudited prototype for test money only.
 
 ## Signing service
 
-See [settler/README.md](settler/README.md) for the service that signs match tickets and results for the contract. The game does not use it yet.
+See [settler/README.md](settler/README.md) for the service that signs match tickets and results for the contract. Without it, the game works normally but has no games for USDC. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#games-for-usdc) to turn them on.
 
 ## Mechanics/Features
 - Free 1v1 invitations by link or from the list of open games, no login needed
+- 1v1 games for USDC: both players deposit any amount, the ELO difference decides how much each one risks, and the winner pays a 2% fee on the winnings
 - Auto Level Up (press K)
 - Vast number of tanks (tank wheel will be implemented soon)
 - Inbuilt Chat (Press Enter to open)

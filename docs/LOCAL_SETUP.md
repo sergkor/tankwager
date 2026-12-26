@@ -195,7 +195,33 @@ To try a 1v1 by hand, log in with a different wallet in a second browser profile
 4. Open <http://localhost:3000> (not `127.0.0.1`), click **Sign in with Google** and use Google's button. Then choose a player name.
 5. Click **Connect wallet**. This links the wallet. Google alone now signs in to the same account.
 
-The escrow contract is in [contracts/](../contracts/README.md). The game is not connected to it yet, so matches have no stakes or payouts.
+### Games for USDC
+
+The browser tests play complete games on a local chain, without real wallets:
+
+1. Install [Foundry](https://getfoundry.sh), then build the contract and the [signing service](../settler/README.md):
+
+   ```sh
+   (cd contracts && npm ci && forge build)
+   (cd settler && npm ci && npm run build)
+   ```
+
+2. Add these lines to `server/tokens.txt` and restart the server. The secret is only for these tests:
+
+   ```
+   SETTLER_URL= http://127.0.0.1:8090
+   SETTLER_SECRET= browser-tests-only-0123456789abcdef
+   ```
+
+3. With the server and client running, and no other signing service on port 8090:
+
+   ```sh
+   (cd e2e && npm run test:pots)
+   ```
+
+   This takes about 6 minutes, because two games end when a player leaves. Afterwards, remove the two lines.
+
+To play by hand with a browser wallet, deploy the contract to Base Sepolia as in [contracts/README.md](../contracts/README.md#deploy-to-base-sepolia), start the signing service, and use its `SHARED_SECRET` as `SETTLER_SECRET`. Each player needs a little Base Sepolia ETH and test USDC from [Circle's faucet](https://faucet.circle.com). Then open **1v1** and click **Play for USDC**.
 
 ## Troubleshooting
 
