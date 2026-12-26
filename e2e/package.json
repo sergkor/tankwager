@@ -2,7 +2,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test --test-concurrency=4 wallet.test.mjs"
+    "test": "node --test --test-concurrency=4 wallet.test.mjs",
+    "test:pots": "node --test pots.test.mjs"
   },
   "devDependencies": {
     "ethers": "^6.13.0",
