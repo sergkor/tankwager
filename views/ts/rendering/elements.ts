@@ -2069,7 +2069,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                     this.team.innerText = "Finding opponent...";
                     this.play_button.classList.add("disabled");
 
-                    this.client.tankwager_connection.tankwager_connection!.addEventListener("open", () =>
+                    this.client.tankwager_connection.listen("open", () =>
                     {
                         const stream = new SwiftStream(0);
 
@@ -2260,9 +2260,16 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
     {
         this.servers.innerHTML = "";
 
+        // Given up if the connection changes first, because this reload would then replace the new one.
+        const before = this.client.tankwager_connection.tankwager_connection;
         const interval = setInterval(async () =>
         {
             if (!this.client.tankwager_connection.servers_loaded) return;
+            if (this.client.tankwager_connection.tankwager_connection !== before)
+            {
+                clearInterval(interval);
+                return;
+            }
 
             if (window.location.hash)
             {
@@ -2299,10 +2306,13 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
 
                 /** @ts-ignore */
                 this.client.tankwager_connection.reconnect(SERVER_URLS[region] + `/scoring?id=${id}`); // TODO remove hardcoding of SERVER_URLS
-                this.client.tankwager_connection.tankwager_connection?.addEventListener("error", async () =>
+                const socket = this.client.tankwager_connection.tankwager_connection;
+                this.client.tankwager_connection.listen("error", async () =>
                 {
                     /** @ts-ignore */
                     await window.Swal.fire({ icon: "error", title: "Invalid ID", text: "The ID you entered is invalid, the lobby is full, or you are not allowed to join." });
+                    // The player may have gone elsewhere while the dialog was open.
+                    if (this.client.tankwager_connection.tankwager_connection !== socket) return;
                     window.location.hash = "";
                     this.servers.removeChild(span);
                     await this.client.tankwager_connection.find_servers();
@@ -2310,7 +2320,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                     this.client.entity.first_server_spawn = true;
                 });
 
-                this.client.tankwager_connection.tankwager_connection?.addEventListener("open", () =>
+                this.client.tankwager_connection.listen("open", () =>
                 {
                     if (this.get_query_variable(window.location.hash.slice(1).split("?")[1], "ranked") == "true")
                     {
@@ -2363,10 +2373,12 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                             SERVER_URLS[selected.region.toLowerCase()] + `/scoring?id=${force_id || selected.id}`
                         );
     
-                        this.client.tankwager_connection.tankwager_connection?.addEventListener("error", async () =>
+                        const socket = this.client.tankwager_connection.tankwager_connection;
+                        this.client.tankwager_connection.listen("error", async () =>
                         {
                             /** @ts-ignore */
                             await window.Swal.fire({ icon: "error", title: "Invalid ID", text: "The ID you entered is invalid, the lobby is full, or you are not allowed to join." });
+                            if (this.client.tankwager_connection.tankwager_connection !== socket) return;
                             window.location.hash = "";
                             await this.client.tankwager_connection.find_servers();
                             this.reload_servers();
@@ -2720,12 +2732,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         const connection = this.client.tankwager_connection;
         if (connection.in_match) return;
 
-        const socket = connection.tankwager_connection;
-        if (socket && connection.is_searching)
-        {
-            socket.onclose = null;
-            socket.close();
-        }
+        if (connection.is_searching) connection.detach();
 
         this.team.replaceChildren(this.set);
         this.play_button.classList.remove("disabled");
@@ -2771,10 +2778,7 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         // Also restores the team after an earlier "Match found!".
         this.abandon_search();
         
-        if (this.client.tankwager_connection.tankwager_connection)
-            this.client.tankwager_connection.tankwager_connection.onclose = null;
-
-        this.client.tankwager_connection.tankwager_connection?.close();
+        this.client.tankwager_connection.detach();
         this.client.tankwager_canvas.add_notification({ message: "You have been disconnected from the scoring server.", r: 255, g: 0, b: 0 });
 
         if (!localStorage.has_1v1ed)

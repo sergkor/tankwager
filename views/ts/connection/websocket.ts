@@ -232,6 +232,8 @@ export default class WebSocketManager
         else if (unexpected)
         {
             if (this.should_reconnect) {
+                // A finished 1v1 is gone, so its address is not tried again.
+                if (this.is_ranked) window.location.hash = "";
                 this.client.tankwager_elements.reload_servers();
             }
 
@@ -266,6 +268,35 @@ export default class WebSocketManager
 
         window.location.hash = `${id}?region=${this.preferred_region}&ranked=true&rated=${rated}`;
         this.reconnect(`${SERVER_URLS[this.preferred_region]}/scoring?id=${id}`);
+    }
+
+    /** Closes the current connection. Nothing it still reports reaches the client. */
+    public detach(): void
+    {
+        const socket = this.tankwager_connection;
+        if (!socket) return;
+        socket.onopen = socket.onerror = socket.onmessage = socket.onclose = null;
+        socket.close();
+        this.tankwager_connection = null;
+    }
+
+    /** Adds a listener which only runs while its socket is still the current one. */
+    public listen(type: "open" | "error", listener: () => void): void
+    {
+        const socket = this.tankwager_connection!;
+        socket.addEventListener(type, () =>
+        {
+            if (this.tankwager_connection === socket) listener();
+        });
+    }
+
+    /** Leaves a 1v1 which is over, so that nothing of it can interrupt what comes next. */
+    public leave_finished_match(): void
+    {
+        if (!this.match_over && !this.should_reconnect) return;
+        this.match_over = this.should_reconnect = false;
+        this.detach();
+        window.location.hash = "";
     }
 
     /** Notifies the client that the connection has been broken. */
@@ -303,12 +334,7 @@ export default class WebSocketManager
         this.match_over = false;
         // Nor may it close a search or a waiting invitation.
         if (url.includes("/1v1")) this.should_reconnect = false;
-        if (this.tankwager_connection?.readyState === 1)
-        {
-            // Otherwise a late close event of the old connection hides the new one.
-            this.tankwager_connection.onclose = null;
-            this.tankwager_connection?.close();
-        }
+        this.detach();
         
         if (this.client.tankwager_elements) this.notify_disconnected("Connecting to server...");
         

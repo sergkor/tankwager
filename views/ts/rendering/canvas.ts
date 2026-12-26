@@ -844,7 +844,8 @@ export default class Canvas
         {
             this.client.tankwager_connection.in_1v1 = true;
         }
-        else if (notification.message.includes("Arena closed"))
+        // The whole message, because others contain player names.
+        else if (notification.message === "Arena closed: No players may join.")
         {
             this.client.tankwager_connection.should_reconnect = true;
         }

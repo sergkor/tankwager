@@ -85,14 +85,22 @@ export default class InviteMenu
         if (this.asking) window.Swal.close();
     }
 
-    /** Checks again after a dialog, and leaves a ranked search or a finished match. False during a match. */
+    /** Checks again after a dialog, and leaves a finished match or a ranked search. False during a match. */
     private leave_search(): boolean
     {
         if (this.refused()) return false;
         const elements = this.client.tankwager_elements;
+        this.client.tankwager_connection.leave_finished_match();
         // Not for an invitation link opened over the Scoring tab.
         if (elements.ranked.classList.contains("selected")) elements.abandon_search();
         return true;
+    }
+
+    /** Reports a failed create or accept. Leaving a match or a search may have left no connection. */
+    private failed(text: string): void
+    {
+        if (!this.client.tankwager_connection.tankwager_connection) this.client.tankwager_elements.disconnect_server.click();
+        show_error(text);
     }
 
     /** Updates the list of public games. */
@@ -135,7 +143,7 @@ export default class InviteMenu
         if (!result.isConfirmed || !this.leave_search()) return;
 
         const response = await post("/invites", { ...this.seat(), listed: Boolean(result.value) }).catch(() => null);
-        if (!response?.ok) return show_error(await response?.text() || "Could not create the invitation. Please try again.");
+        if (!response?.ok) return this.failed(await response?.text() || "Could not create the invitation. Please try again.");
         this.wait((await response.json()).id);
     }
 
@@ -199,7 +207,7 @@ export default class InviteMenu
         /** @ts-ignore */
         connection.reconnect(`${SERVER_URLS[connection.preferred_region]}/1v1/invite?id=${id}`);
         const socket = connection.tankwager_connection!;
-        socket.addEventListener("open", () =>
+        connection.listen("open", () =>
         {
             setTimeout(() =>
             {
@@ -258,12 +266,8 @@ export default class InviteMenu
         // A retry may have reopened the dialog while the cancel was on its way.
         /** @ts-ignore */
         window.Swal.close();
-        const socket = this.client.tankwager_connection.tankwager_connection;
-        if (socket?.url.includes("/1v1/invite"))
-        {
-            socket.onclose = null;
-            socket.close();
-        }
+        const connection = this.client.tankwager_connection;
+        if (connection.tankwager_connection?.url.includes("/1v1/invite")) connection.detach();
         this.client.tankwager_elements.disconnect_server.click();
     }
 
@@ -322,7 +326,7 @@ export default class InviteMenu
         if (!result.isConfirmed || !this.leave_search()) return;
 
         const response = await post(`/invites/${encodeURIComponent(invite.id)}/accept`, this.seat()).catch(() => null);
-        if (!response?.ok) return show_error(await response?.text() || "Could not accept the invitation. Please try again.");
+        if (!response?.ok) return this.failed(await response?.text() || "Could not accept the invitation. Please try again.");
         this.client.tankwager_connection.enter_match((await response.json()).game_id, false);
     }
 };
