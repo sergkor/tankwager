@@ -266,7 +266,7 @@ export default class WebSocketManager
         elements.ranked.classList.add("selected");
         if (!elements.textbox.value) elements.textbox.value = session.current_user()?.name || "Guest";
 
-        window.location.hash = `${id}?region=${this.preferred_region}&ranked=true&rated=${rated}`;
+        window.location.hash = `${id}?region=${this.preferred_region}&ranked=true&rated=${rated ? "true" : "false"}`; // The production build can turn a boolean into 0 or 1.
         this.reconnect(`${SERVER_URLS[this.preferred_region]}/scoring?id=${id}`);
     }
 
