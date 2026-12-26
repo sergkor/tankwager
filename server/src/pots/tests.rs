@@ -327,7 +327,10 @@ async fn two_wallets_play_and_the_result_is_settled()
     assert!(!is_listed(&app.send("GET", "/pots", "", json!({})).await.1));
     assert_eq!(app.join(&id, &stranger).await.0, 409);
     assert_eq!(app.show(&id, &stranger.cookie).await.1["seat_taken"], json!(true));
-    assert_eq!(app.show(&id, &opponent.cookie).await.1["seat_taken"], json!(false));
+    let (_, view) = app.show(&id, &opponent.cookie).await;
+    assert_eq!((&view["seat_taken"], &view["holding"]), (&json!(false), &json!(true)));
+    let (_, config) = app.send("GET", "/pots/config", &host.cookie, json!({})).await;
+    assert_eq!(config["wallet"], json!(host.wallet));
 
     app.set(&id, on_chain("active", 10_000_000, Some(&opponent.wallet), 4_000_000));
     app.pots.check_watched().await;
@@ -457,7 +460,7 @@ async fn an_outage_refuses_tickets_and_keeps_watching()
     let body = tanks(EntityIdentityIds::BasicTank);
     assert_eq!(app.send("POST", "/pots", &opponent.cookie, body).await.0, 503);
     let (_, config) = app.send("GET", "/pots/config", "", json!({})).await;
-    assert_eq!(config, json!({ "enabled": true, "escrow": null }));
+    assert_eq!(config, json!({ "enabled": true, "escrow": null, "wallet": null }));
 
     app.chain.lock().unwrap().is_down = false;
     app.pots.check_watched().await;
@@ -639,7 +642,7 @@ async fn servers_without_a_signing_service_have_no_pots()
         .layer(Extension(auth(test_pool())))
         .layer(Extension(None::<Arc<Pots>>));
     let get = |path| send_from(&router, [192, 0, 2, 1], "GET", path, "", json!({}));
-    assert_eq!(get("/pots/config").await, (200, json!({ "enabled": false, "escrow": null })));
+    assert_eq!(get("/pots/config").await, (200, json!({ "enabled": false, "escrow": null, "wallet": null })));
     assert_eq!(get("/pots").await.0, 404);
     assert_eq!(get("/pots/0x1").await.0, 404);
 }

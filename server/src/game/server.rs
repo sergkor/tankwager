@@ -634,10 +634,12 @@ impl GameServer
             }
             Winner::Draw => "The game is a draw. Both players keep their USDC.".to_string(),
         };
+        self.broadcast((message, [0, 255, 0]));
         if !is_closed {
             self.arena_state = ArenaState::Closing(self.ticks + seconds_to_ticks!(5) as u32);
+            // The client leaves the game when it reads this.
+            self.broadcast(("Arena closed: No players may join.".to_string(), [255, 0, 0]));
         }
-        self.broadcast((message, [0, 255, 0]));
     }
 
     /// Moves one frame forward in time.

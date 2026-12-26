@@ -95,6 +95,8 @@ struct ConfigResponse
     enabled: bool,
     /// `None` while the chain cannot be reached.
     escrow: Option<EscrowStatus>,
+    /// The player's own linked wallet, so that the client can check the selected one.
+    wallet: Option<String>,
 }
 
 /// A ticket and everything the wallet needs to use it.
@@ -127,6 +129,8 @@ struct PotView
     opponent_risk: String,
     /// Whether somebody is depositing right now.
     seat_taken: bool,
+    /// Whether the seat is held for the viewer's own deposit.
+    holding: bool,
     refundable_at: u64,
     /// `host`, `opponent` or `draw`.
     result: Option<&'static str>,
@@ -195,6 +199,7 @@ fn view(pots: &Pots, record: Record, wallet: Option<&str>) -> PotView
         opponent_elo: record.opponent_elo,
         opponent_deposit: record.opponent_deposit.to_string(),
         opponent_risk: record.opponent_risk.to_string(),
+        holding: is(record.held_by.as_ref()),
         seat_taken: record.held_by.is_some() && !is(record.held_by.as_ref()),
         refundable_at: record.refundable_at,
         result: record.result.map(store::result_name),
@@ -281,13 +286,17 @@ async fn require_no_game(pots: &Pots, wallet: &str, hosting: bool) -> Result<(),
     Ok(())
 }
 
-async fn config(Extension(pots): Extension<PotsExtension>) -> Json<ConfigResponse>
+async fn config(
+    Extension(auth): Extension<Arc<AuthState>>,
+    Extension(pots): Extension<PotsExtension>,
+    headers: HeaderMap,
+) -> Result<Json<ConfigResponse>, Refusal>
 {
-    let escrow = match &pots {
-        Some(pots) => pots.escrow_status().await,
-        None => None,
+    let Some(pots) = pots else {
+        return Ok(Json(ConfigResponse { enabled: false, escrow: None, wallet: None }));
     };
-    Json(ConfigResponse { enabled: pots.is_some(), escrow })
+    let wallet = known_wallet(&auth, &headers).await?;
+    Ok(Json(ConfigResponse { enabled: true, escrow: pots.escrow_status().await, wallet }))
 }
 
 async fn list(
