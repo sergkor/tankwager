@@ -175,7 +175,7 @@ To try a free 1v1, open **1v1**, click **Invite a player**, then **Create invita
 | Nothing | Yes | No |
 | Google or a wallet | Yes | Yes |
 
-A guest can host one sandbox per IP address. One IP address can have 5 running free games at a time, counted by the address of the player who invited. Linking a wallet and a Google login merges two accounts, but not if both already have a name.
+A guest can host one sandbox per IP address. One IP address can have 5 running free games at a time, counted by the address of the player who invited, and 3 counted by the address of the player who accepted. Linking a wallet and a Google login merges two accounts, but not if both already have a name.
 
 ### Wallet login
 

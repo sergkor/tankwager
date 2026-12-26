@@ -763,11 +763,71 @@ describe("wallet login", { concurrency: 3 }, () =>
     });
 });
 
-// Alone, because the server allows each address only five open invitations and five free games.
+// Alone, because the server lets each address accept only three free games at a time.
 describe("after a finished match", () =>
 {
-    it("keeps what comes next safe from the finished game", { timeout: 180_000 }, async () =>
+    it("keeps what comes next safe from the finished game", { timeout: 300_000 }, async () =>
     {
+        // Accepts connections and drops them 2 seconds later.
+        const slow = create_tcp_server(socket => setTimeout(() => socket.destroy(), 2_000)).unref();
+        await new Promise(resolve => slow.listen(0, "127.0.0.1", resolve));
+        const { port } = slow.address();
+
+        const errors = [];
+        // Settled, so that one failure does not hide what happened to the other winner.
+        const run = async cases =>
+        {
+            const names = Object.keys(cases);
+            const results = await Promise.allSettled(names.map(name => cases[name]()));
+            return results.flatMap((result, i) => result.status === "rejected" ? [`${names[i]}: ${result.reason.message}`] : []);
+        };
+
+        // Two matches at a time. These winners do not start another game.
+        const failer = await start_match();
+        const reader = await start_match();
+        const failures = await run(
+        {
+            // The invitation cannot be created.
+            "failed create": async () =>
+            {
+                const { page, log } = await forfeit(failer);
+                errors.push(log.errors);
+                await to_menu(page);
+                await page.route("**/invites", route => route.request().method() === "POST" ? route.abort() : route.continue());
+                await page.click("#invite-player");
+                await page.click(".swal2-confirm");
+                await page.getByText("Could not create the invitation.").waitFor();
+                await page.click(".swal2-confirm");
+                await page.waitForTimeout(CLOSING_TIME);
+                assert.equal(await page.locator(".swal2-popup").count(), 0);
+                assert.ok(await page.locator("[id='1v1'].selected").isVisible());
+                await assert_menu_reset(page);
+                const { url, open: is_open } = await connection(page);
+                assert.ok(url.includes("/scoring") && is_open, "there is no arena connection");
+            },
+            // The game closes while the dialog is still open. Behind it, the winner returns to the
+            // 1v1 menu and the ratings as after any match, without an error.
+            "open dialog": async () =>
+            {
+                const { page, log } = await forfeit(reader);
+                errors.push(log.errors);
+                await to_menu(page);
+                await page.click("#invite-player");
+                await page.getByText("Let anybody join").waitFor();
+                await page.waitForTimeout(CLOSING_TIME);
+                assert.equal(await page.getByText("The ID you entered is invalid").count(), 0);
+                await page.getByText("Let anybody join").waitFor();
+                assert.ok(await page.locator("[id='1v1'].selected").count());
+                await assert_menu_reset(page);
+                assert.equal(await page.evaluate(() => window.client.tankwager_elements.stats_leaderboard_modal.style.zIndex), "9");
+                assert.equal(await page.evaluate(() => window.location.hash), "");
+                await page.click(".swal2-confirm");
+                await assert_waiting(page);
+            }
+        });
+        for (const { winner } of [failer, reader]) await winner.context.close();
+
+        // These do, while the other one's match may still be running.
         const friend = await open({ wallet: null });
         const friend_name = random_name();
         await open_1v1(friend.page);
@@ -777,22 +837,12 @@ describe("after a finished match", () =>
         await friend.page.click(".swal2-confirm");
         await friend.page.getByText("Waiting for an opponent").waitFor();
 
-        // Accepts connections and drops them 2 seconds later.
-        const slow = create_tcp_server(socket => setTimeout(() => socket.destroy(), 2_000)).unref();
-        await new Promise(resolve => slow.listen(0, "127.0.0.1", resolve));
-        const { port } = slow.address();
-
-        // One after another, so that only one invitation is open at a time.
-        const matches = [];
-        for (let i = 0; i < 4; i++) matches.push(await start_match());
-        const [creator, joiner, failer, reader] = matches;
-        const errors = [];
-
-        // Settled, so that one failure does not hide what happened to the other winners.
-        const results = await Promise.allSettled(
-        [
+        const creator = await start_match();
+        const joiner = await start_match();
+        failures.push(...await run(
+        {
             // The game closes while the invitation is being created.
-            (async () =>
+            "create": async () =>
             {
                 const { page, log } = await forfeit(creator);
                 const decided = Date.now();
@@ -805,9 +855,9 @@ describe("after a finished match", () =>
                 await assert_waiting(page);
                 await accept_link(await page.locator(".swal2-input").inputValue());
                 await page.getByText("Match found!").waitFor();
-            })(),
+            },
             // The game closes while an invitation is being accepted.
-            (async () =>
+            "accept": async () =>
             {
                 const { page, log } = await forfeit(joiner);
                 const decided = Date.now();
@@ -824,47 +874,9 @@ describe("after a finished match", () =>
                 assert.equal(await page.getByText("The ID you entered is invalid").count(), 0);
                 const { url, open: is_open } = await connection(page);
                 assert.ok(url.includes("/scoring") && is_open, "the new match was closed");
-            })(),
-            // The invitation cannot be created.
-            (async () =>
-            {
-                const { page, log } = await forfeit(failer);
-                errors.push(log.errors);
-                await to_menu(page);
-                await page.route("**/invites", route => route.request().method() === "POST" ? route.abort() : route.continue());
-                await page.click("#invite-player");
-                await page.click(".swal2-confirm");
-                await page.getByText("Could not create the invitation.").waitFor();
-                await page.click(".swal2-confirm");
-                await page.waitForTimeout(CLOSING_TIME);
-                assert.equal(await page.locator(".swal2-popup").count(), 0);
-                assert.ok(await page.locator("[id='1v1'].selected").isVisible());
-                await assert_menu_reset(page);
-                const { url, open: is_open } = await connection(page);
-                assert.ok(url.includes("/scoring") && is_open, "there is no arena connection");
-            })(),
-            // The game closes while the dialog is still open. Behind it, the winner returns to the
-            // 1v1 menu and the ratings as after any match, without an error.
-            (async () =>
-            {
-                const { page, log } = await forfeit(reader);
-                errors.push(log.errors);
-                await to_menu(page);
-                await page.click("#invite-player");
-                await page.getByText("Let anybody join").waitFor();
-                await page.waitForTimeout(CLOSING_TIME);
-                assert.equal(await page.getByText("The ID you entered is invalid").count(), 0);
-                await page.getByText("Let anybody join").waitFor();
-                assert.ok(await page.locator("[id='1v1'].selected").count());
-                await assert_menu_reset(page);
-                assert.equal(await page.evaluate(() => window.client.tankwager_elements.stats_leaderboard_modal.style.zIndex), "9");
-                assert.equal(await page.evaluate(() => window.location.hash), "");
-                await page.click(".swal2-confirm");
-                await assert_waiting(page);
-            })()
-        ]);
-        const names = ["create", "accept", "failed create", "open dialog"];
-        assert.deepEqual(results.flatMap((result, i) => result.status === "rejected" ? [`${names[i]}: ${result.reason.message}`] : []), []);
+            }
+        }));
+        assert.deepEqual(failures, []);
         assert.deepEqual(errors.flat(), []);
         slow.close();
     });

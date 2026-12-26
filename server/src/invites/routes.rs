@@ -98,6 +98,8 @@ const PING_INTERVAL: Duration = Duration::from_secs(20);
 const SILENCE_LIMIT: Duration = Duration::from_secs(50);
 /// Accepting frees an invitation slot, so running games are limited per host address too.
 const MAX_GAMES_PER_ADDRESS: usize = 5;
+/// Otherwise a script could accept every public invitation and leave each host alone in a game.
+const MAX_ACCEPTED_PER_ADDRESS: usize = 3;
 
 type Refusal = (StatusCode, &'static str);
 const FAILED: &str = "Something went wrong. Please try again.";
@@ -264,6 +266,7 @@ async fn accept(
     Extension(auth): Extension<Arc<AuthState>>,
     Extension(invites): Extension<Invites>,
     Extension(server): Extension<Arc<AsyncMutex<Server>>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(id): Path<String>,
     Json(body): Json<SeatRequest>,
@@ -271,6 +274,7 @@ async fn accept(
 {
     let player = player_or_guest(&auth, &headers).await.map_err(|status| (status, FAILED))?;
     let opponent = take_seat(&auth, &player.uid, body).await?;
+    let opponent_ip = Some(client_ip(addr.ip(), &headers, PRODUCTION));
 
     // Nothing may be awaited once the invitation is taken: a dropped request would use it up
     // without creating a game. So the game lock comes first, and the invite lock is taken inside
@@ -279,16 +283,20 @@ async fn accept(
     let mut invites = invites.lock().unwrap();
 
     let host_ip = invites.host_address(&id).map(str::to_string);
-    if let Some(ip) = &host_ip {
-        let running = full_server
-            .game_servers
-            .values()
-            .filter(|game| game.host_uid.is_none() && game.host_ip.as_ref() == Some(ip))
-            .count();
-        if running >= MAX_GAMES_PER_ADDRESS {
+    if host_ip.is_some() {
+        // Only sandboxes have a host ID, and only free games have these addresses.
+        let free_games = || full_server.game_servers.values().filter(|game| game.host_uid.is_none());
+        if free_games().filter(|game| game.host_ip == host_ip).count() >= MAX_GAMES_PER_ADDRESS {
             return Err((
                 StatusCode::TOO_MANY_REQUESTS,
                 "There are too many free games from this network. Please try again later.",
+            ));
+        }
+        let accepted = free_games().filter(|game| game.opponent_ip == opponent_ip).count();
+        if accepted >= MAX_ACCEPTED_PER_ADDRESS {
+            return Err((
+                StatusCode::TOO_MANY_REQUESTS,
+                "Too many free games were joined from your network. Please try again later.",
             ));
         }
     }
@@ -309,6 +317,7 @@ async fn accept(
     let game_id = randstr!(16);
     let mut game_server = match_server([accepted.host.player, opponent.player], false);
     game_server.host_ip = host_ip;
+    game_server.opponent_ip = opponent_ip;
     full_server.game_servers.insert(game_id.clone(), game_server);
     // If the host left at this very moment, the opponent wins by default, as in ranked games.
     let _ = accepted.notify.send(game_id.clone());
@@ -408,7 +417,6 @@ mod tests
             to_bytes,
             Body,
         },
-        extract::connect_info::MockConnectInfo,
         http::Request,
     };
     use serde_json::{
@@ -419,11 +427,23 @@ mod tests
     use tokio::sync::mpsc::error::TryRecvError;
     use tower::ServiceExt;
 
+    #[derive(Clone)]
     struct App
     {
         router: Router,
         invites: Invites,
         server: Arc<AsyncMutex<Server>>,
+        /// Where requests come from.
+        address: [u8; 4],
+    }
+
+    impl App
+    {
+        /// The same server, reached from another network.
+        fn from_address(&self, address: [u8; 4]) -> App
+        {
+            App { address, ..self.clone() }
+        }
     }
 
     fn app() -> App
@@ -443,9 +463,8 @@ mod tests
         let router = router()
             .layer(Extension(auth))
             .layer(Extension(invites.clone()))
-            .layer(Extension(server.clone()))
-            .layer(MockConnectInfo(SocketAddr::from(([192, 0, 2, 1], 1000))));
-        App { router, invites, server }
+            .layer(Extension(server.clone()));
+        App { router, invites, server, address: [192, 0, 2, 1] }
     }
 
     /// Returns the status, the new cookie and the JSON body.
@@ -462,6 +481,7 @@ mod tests
             .uri(path)
             .header("cookie", cookie)
             .header("content-type", "application/json")
+            .extension(ConnectInfo(SocketAddr::from((app.address, 1000))))
             .body(Body::from(body.to_string()))
             .unwrap();
         let response = app.router.clone().oneshot(request).await.unwrap();
@@ -622,10 +642,12 @@ mod tests
         sandbox.host_ip = Some("192.0.2.1".to_string());
         app.server.lock().await.game_servers.insert("sandbox".to_string(), sandbox);
 
-        for _ in 0..MAX_GAMES_PER_ADDRESS {
+        // Opponents have a limit of their own, so each comes from another address.
+        for i in 0..MAX_GAMES_PER_ADDRESS as u8 {
             let (id, _games) = waiting_host(&app).await;
             let accept = format!("/invites/{id}/accept");
-            assert_eq!(send(&app, "POST", &accept, "", seat("a")).await.0, StatusCode::OK);
+            let opponent = app.from_address([198, 51, 100, i]);
+            assert_eq!(send(&opponent, "POST", &accept, "", seat("a")).await.0, StatusCode::OK);
         }
 
         let (id, mut games) = waiting_host(&app).await;
@@ -651,5 +673,39 @@ mod tests
         };
         let accept = format!("/invites/{id}/accept");
         assert_eq!(send(&app, "POST", &accept, "", seat("a")).await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the local MySQL container"]
+    async fn one_address_accepts_at_most_three_free_games()
+    {
+        let app = app();
+        // Ranked games do not count.
+        let ranked = match_server([test_player("a"), test_player("b")], true);
+        app.server.lock().await.game_servers.insert("ranked".to_string(), ranked);
+
+        // Every host has an address of its own, so only the opponents' limit applies.
+        let host = |i| app.from_address([198, 51, 100, i]);
+        for i in 0..MAX_ACCEPTED_PER_ADDRESS as u8 {
+            let (id, _games) = waiting_host(&host(i)).await;
+            let accept = format!("/invites/{id}/accept");
+            assert_eq!(send(&app, "POST", &accept, "", seat("a")).await.0, StatusCode::OK);
+        }
+
+        let (id, mut games) = waiting_host(&host(MAX_ACCEPTED_PER_ADDRESS as u8)).await;
+        let accept = format!("/invites/{id}/accept");
+        let (status, _, message) = send(&app, "POST", &accept, "", seat("a")).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            message,
+            json!("Too many free games were joined from your network. Please try again later.")
+        );
+
+        // The invitation stays open, and somebody else can take it.
+        assert_eq!(games.try_recv(), Err(TryRecvError::Empty));
+        let elsewhere = app.from_address([192, 0, 2, 2]);
+        let (status, _, game) = send(&elsewhere, "POST", &accept, "", seat("b")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json!(games.try_recv().unwrap()), game["game_id"]);
     }
 }

@@ -209,6 +209,9 @@ pub struct GameServer
     /// Limits games per address. Set for a guest's sandbox (one per address) and for a free
     /// invitation game, which has no `host_uid`.
     pub host_ip: Option<String>,
+    /// Limits games per address too. Set for a free invitation game, to the address of the player
+    /// who accepted.
+    pub opponent_ip: Option<String>,
     /// A vector of every banned player connection.
     pub banned_connections: Vec<PlayerConnection>,
     /// The last time the last man standing gamemode initiated.
@@ -256,6 +259,7 @@ impl GameServer
             mspt: 0.0,
             host_uid,
             host_ip: None,
+            opponent_ip: None,
             banned_connections: Vec::new(),
             lms_last_init: 0,
             arena_state: ArenaState::Open,

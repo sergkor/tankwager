@@ -332,7 +332,8 @@ pub mod tests
         const SERVER: &str = "mysql://root:localdev@127.0.0.1:3306";
         static SETUP: Once = Once::new();
 
-        let url = format!("{SERVER}/tankwager_test");
+        // By default every pool opens 10 connections, too many for tests that run at the same time.
+        let url = format!("{SERVER}/tankwager_test?pool_min=1");
         SETUP.call_once(|| {
             Pool::new(SERVER)
                 .and_then(|pool| pool.get_conn())
