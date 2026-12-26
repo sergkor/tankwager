@@ -47,18 +47,32 @@ const GOOGLE_SCRIPT = `
 
 // The game's libraries come from these sites. Each file is fetched once and served from memory.
 const LIBRARY_HOSTS = ["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "code.jquery.com"];
+const FONT_HOSTS = ["fonts.googleapis.com", "fonts.cdnfonts.com"];
 const libraries = new Map();
+/** Outside scripts and stylesheets that a page asked for and were not fetched. */
+const missing_libraries = new Set();
+
+async function download(url)
+{
+    try
+    {
+        const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+        assert.ok(response.ok, `it answered ${response.status}`);
+        return { contentType: response.headers.get("content-type"), body: Buffer.from(await response.arrayBuffer()) };
+    }
+    catch (cause)
+    {
+        throw new Error(`Could not fetch ${url}: ${cause.cause?.message ?? cause.message}`, { cause });
+    }
+}
 
 async function fetch_libraries()
 {
-    const html = await (await fetch(CLIENT)).text();
-    const urls = [...html.matchAll(/(?:src|href)="(https:[^"]+)"/g)].map(match => match[1]);
-    await Promise.all(urls.filter(url => LIBRARY_HOSTS.includes(new URL(url).hostname)).map(async url =>
-    {
-        const response = await fetch(url);
-        assert.ok(response.ok, `${url} answered ${response.status}`);
-        libraries.set(url, { contentType: response.headers.get("content-type"), body: Buffer.from(await response.arrayBuffer()) });
-    }));
+    const html = (await download(CLIENT)).body.toString();
+    const urls = [...html.matchAll(/(?:src|href)="(https:[^"]+)"/g)].map(match => match[1])
+        .filter(url => LIBRARY_HOSTS.includes(new URL(url).hostname));
+    assert.ok(urls.length, `Found no library to fetch in ${CLIENT}`);
+    await Promise.all(urls.map(async url => libraries.set(url, await download(url))));
 }
 
 /**
@@ -69,9 +83,20 @@ async function new_context(options)
 {
     const context = await browser.newContext(options);
     const local = ["127.0.0.1", new URL(CLIENT).hostname];
-    const types = { document: "text/html", script: "text/javascript", stylesheet: "text/css" };
-    await context.route(url => !local.includes(url.hostname), route => route.fulfill(
-        libraries.get(route.request().url()) ?? { contentType: types[route.request().resourceType()] ?? "text/plain", body: "" }));
+    const types = { document: "text/html", stylesheet: "text/css" };
+    await context.route(url => !local.includes(url.hostname), route =>
+    {
+        const url = route.request().url();
+        const type = route.request().resourceType();
+        const library = libraries.get(url);
+        if (library) return route.fulfill(library);
+        if (type === "script" || (type === "stylesheet" && !FONT_HOSTS.includes(new URL(url).hostname)))
+        {
+            missing_libraries.add(url);
+            return route.abort();
+        }
+        return route.fulfill({ contentType: types[type] ?? "text/plain", body: "" });
+    });
     return context;
 }
 
@@ -87,8 +112,10 @@ before(async () =>
 });
 after(async () =>
 {
-    await browser.close();
-    keys_server.close();
+    // Setup may have stopped early, and anything left open would keep the run from ending.
+    await browser?.close();
+    keys_server?.close();
+    assert.deepEqual([...missing_libraries], [], "Pages asked for outside files that were not fetched");
 });
 
 /** Opens the game as a new visitor. `sign` replaces the wallet's signing, and `wallet: null` means no wallet. */
