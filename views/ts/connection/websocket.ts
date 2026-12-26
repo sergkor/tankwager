@@ -41,6 +41,8 @@ export default class WebSocketManager
     public target_mspt: number = 0;
 
     public in_1v1 = false;
+    /** Whether the current 1v1 has been decided. */
+    public match_over = false;
     public should_reconnect = false;
 
     /** The cipher the client and server agree on. */
@@ -78,6 +80,20 @@ export default class WebSocketManager
     public get is_rated()
     {
         return this.client.tankwager_elements.get_query_variable(window.location.hash.split("?")[1], "rated") != "false";
+    }
+
+    /** Whether matchmaking is looking for an opponent. */
+    public get is_searching()
+    {
+        return this.tankwager_connection?.url.includes("/1v1?") ?? false;
+    }
+
+    /** Whether a 1v1 was found or is running. Finished and left matches do not count. */
+    public get in_match()
+    {
+        const socket = this.tankwager_connection;
+        return this.is_ranked && !this.match_over && socket !== null &&
+            socket.url.includes("/scoring") && socket.readyState <= WebSocket.OPEN;
     }
 
     public get is_host()
@@ -222,6 +238,8 @@ export default class WebSocketManager
             console.log("Connection closed.", this.tankwager_connection?.url);
             console.log(event);
             this.notify_disconnected(event.reason || "Connection closed.");
+            // 4000 means the invitation is gone. Anything else may only be a dropped connection.
+            if (is_invite && event.code !== 4000) this.client.tankwager_elements.invites.connection_lost();
         }
 
         // this.tankwager_connection?.close();
@@ -234,6 +252,7 @@ export default class WebSocketManager
     public enter_match(id: string, rated: boolean): void
     {
         const elements = this.client.tankwager_elements;
+        elements.invites.match_found();
         elements.team.innerText = "Match found!";
         elements.menu_scoring.style.display = "none";
         elements.menu_1v1.style.display = "block";
@@ -279,6 +298,7 @@ export default class WebSocketManager
 
     public reconnect(url: string): void
     {
+        this.match_over = false;
         if (this.tankwager_connection?.readyState === 1)
         {
             // Otherwise a late close event of the old connection hides the new one.

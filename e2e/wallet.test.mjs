@@ -140,6 +140,21 @@ async function open_1v1(page)
     await page.locator("#close").click({ timeout: 3_000 }).catch(() => {});
 }
 
+/** Clicks Begin Matchmaking. Only one test may search at a time, or its players get matched with others. */
+async function search(page, name)
+{
+    await page.fill("#name", name);
+    await page.click("#enter");
+    await page.getByText("Finding opponent...").waitFor();
+}
+
+async function assert_menu_reset(page)
+{
+    assert.equal(await page.locator("#enter").innerText(), "Begin Matchmaking");
+    assert.equal(await page.locator("#enter.disabled").count(), 0, "Play stayed disabled");
+    await page.locator("#set").waitFor(); // The team is back.
+}
+
 /** The status of an API request or WebSocket handshake made with this browser's cookies. */
 async function status_of(context, method, path)
 {
@@ -362,13 +377,39 @@ describe("wallet login", { concurrency: 3 }, () =>
         const players = await Promise.all([log_in(), log_in()]);
         const before = await Promise.all(players.map(({ name }) => player_info(name)));
 
-        for (const { page, name } of players)
-        {
-            await page.locator("[id='1v1']").click();
-            await page.locator("#close").click({ timeout: 3_000 }).catch(() => {});
-            await page.fill("#name", name);
-            await page.click("#enter");
-        }
+        for (const { page } of players) await open_1v1(page);
+        const [first, second] = players;
+
+        // Inviting abandons a search, and cancelling leaves the menu usable.
+        await search(first.page, first.name);
+        await first.page.click("#invite-player");
+        await first.page.click(".swal2-confirm");
+        await first.page.getByText("Waiting for an opponent").waitFor();
+        const arena = first.page.waitForEvent("websocket", socket => socket.url().includes("/scoring"));
+        await first.page.click(".swal2-cancel");
+        await arena;
+        await assert_menu_reset(first.page);
+
+        // So does the Scoring tab.
+        await search(first.page, first.name);
+        const reconnected = first.page.waitForEvent("websocket", socket => socket.url().includes("/scoring"));
+        await first.page.click("#scoring");
+        assert.equal(await first.page.locator("#enter.disabled").count(), 0, "Play stayed disabled");
+        await reconnected;
+        await first.page.locator("[id='1v1']").click();
+        await assert_menu_reset(first.page);
+
+        // A match found behind an open dialog closes it, and then there is no inviting.
+        await search(first.page, first.name);
+        await first.page.click("#invite-player");
+        await first.page.getByText("Let anybody join").waitFor();
+        await search(second.page, second.name);
+        await first.page.getByText("Let anybody join").waitFor({ state: "hidden", timeout: 20_000 });
+        await first.page.getByText("Match found!").waitFor();
+        await first.page.click("#invite-player");
+        await first.page.getByText("Finish or leave your current 1v1 first.").waitFor();
+        await first.page.click(".swal2-confirm");
+
         await Promise.all(players.map(async ({ page, name }) =>
         {
             await page.getByText("Match found!").waitFor({ timeout: 20_000 });
@@ -421,6 +462,19 @@ describe("wallet login", { concurrency: 3 }, () =>
             assert.deepEqual(log.errors, []);
         }
 
+        // A match that was left does not block inviting.
+        await host.page.reload();
+        await host.page.getByText("Match found!").waitFor();
+        await host.page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
+        await host.page.click("#invite-player");
+        await host.page.getByText("Finish or leave your current 1v1 first.").waitFor();
+        await host.page.click(".swal2-confirm");
+        await host.page.click("#scoring");
+        await host.page.locator("#server-entry.selected").waitFor();
+        await host.page.locator("[id='1v1']").click();
+        await host.page.click("#invite-player");
+        await host.page.getByText("Let anybody join").waitFor();
+
         const late = await open({ wallet: null });
         await late.page.goto(link);
         await late.page.reload();
@@ -445,6 +499,81 @@ describe("wallet login", { concurrency: 3 }, () =>
         await host.page.click(".swal2-cancel");
         await entry.waitFor({ state: "detached", timeout: 10_000 });
         await host.page.locator("#server-entry.selected").waitFor({ state: "attached" });
+        assert.deepEqual([...host.log.errors, ...guest.log.errors], []);
+    });
+
+    it("keeps an invitation through lost connections and a late cancel", { timeout: 60_000 }, async () =>
+    {
+        const host = await open({ wallet: null });
+        // Keeps the waiting connection, so the test can drop it or make the next one be refused.
+        await host.page.addInitScript(() =>
+        {
+            const Real = window.WebSocket;
+            window.WebSocket = class extends Real
+            {
+                constructor(url)
+                {
+                    const waiting = url.includes("/1v1/invite");
+                    super(waiting && window.refuse ? url.replace(/id=.*/, "id=0") : url);
+                    if (waiting) window.waiting_socket = this;
+                }
+            };
+        });
+        await host.page.goto(CLIENT); // The address now names the arena, so a reload would not do.
+        await host.page.locator("#discord-modal-close").click({ timeout: 3_000 }).catch(() => {});
+        await host.page.locator("#server-entry.selected").waitFor();
+        await open_1v1(host.page);
+        await host.page.click("#invite-player");
+        await host.page.click(".swal2-confirm");
+        await host.page.getByText("Waiting for an opponent").waitFor();
+        const link = await host.page.locator(".swal2-input").inputValue();
+        const drop = () => host.page.evaluate(() => window.waiting_socket.close());
+
+        // It reconnects once by itself.
+        const again = host.page.waitForEvent("websocket", socket => socket.url().includes("/1v1/invite"));
+        await drop();
+        await again;
+        await host.page.getByText("Waiting for an opponent").waitFor();
+
+        // When that fails too, the host can reconnect.
+        await host.page.evaluate(() => { window.refuse = true; });
+        await drop();
+        await host.page.getByText("The connection to your invitation was lost.").waitFor();
+        assert.equal(await host.page.evaluate(() => window.location.href), link);
+        await host.page.evaluate(() => { window.refuse = false; });
+        await host.page.getByRole("button", { name: "Reconnect" }).click();
+        await host.page.getByText("Waiting for an opponent").waitFor();
+
+        // A cancel that did not reach the server keeps the invitation.
+        await host.page.route("**/invites/*/cancel", route => route.abort());
+        await host.page.click(".swal2-cancel");
+        await host.page.getByText("Could not cancel the invitation.").waitFor();
+        await host.page.click(".swal2-confirm");
+        await host.page.getByText("Waiting for an opponent").waitFor();
+        await host.page.unroute("**/invites/*/cancel");
+
+        // A link that cannot be loaded is not called expired.
+        const guest = await open({ wallet: null });
+        const invitation = `**/invites/${link.split("=")[1]}`;
+        await guest.page.route(invitation, route => route.abort());
+        await guest.page.goto(link);
+        await guest.page.reload();
+        await guest.page.getByText("Could not open the invitation.").waitFor();
+        assert.equal(guest.page.url(), link);
+        await guest.page.unroute(invitation);
+        await guest.page.getByRole("button", { name: "Try again" }).click();
+        await guest.page.getByText("invites you to a free 1v1").waitFor();
+
+        // Accepted while the host's cancel is on its way: both get the match.
+        await host.page.route("**/invites/*/cancel", async route =>
+        {
+            await guest.page.click(".swal2-confirm");
+            await guest.page.getByText("Match found!").waitFor();
+            await route.continue();
+        });
+        await host.page.click(".swal2-cancel");
+        await host.page.getByText("Match found!").waitFor();
+        assert.match(host.page.url(), /ranked=true&rated=false/);
         assert.deepEqual([...host.log.errors, ...guest.log.errors], []);
     });
 });

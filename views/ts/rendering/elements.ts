@@ -402,6 +402,7 @@ export default class Elements
             if (!this.scoring.classList.contains("selected"))
             {
                 this.disconnect_server.click();
+                this.abandon_search();
             }
             
             this.play_button.innerText = `Play as ${session.current_user()?.name || "guest"}`;
@@ -2713,6 +2714,24 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         this.play_button.innerText = `Play as ${user?.name || "guest"}`;
     }
 
+    /** Leaves a ranked search and resets the 1v1 menu. A found or running match is left alone. */
+    public abandon_search(): void
+    {
+        const connection = this.client.tankwager_connection;
+        if (connection.in_match) return;
+
+        const socket = connection.tankwager_connection;
+        if (socket && connection.is_searching)
+        {
+            socket.onclose = null;
+            socket.close();
+        }
+
+        this.team.replaceChildren(this.set);
+        this.play_button.classList.remove("disabled");
+        this.play_button.innerText = "Begin Matchmaking";
+    }
+
     /** Tells guests why something is unavailable. */
     public notify_locked(): void
     {
@@ -2748,9 +2767,9 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
 
     private ranked_onclick(): void
     {
-        // Restores the team after an earlier "Match found!".
-        this.team.replaceChildren(this.set);
         window.location.hash = "";
+        // Also restores the team after an earlier "Match found!".
+        this.abandon_search();
         
         if (this.client.tankwager_connection.tankwager_connection)
             this.client.tankwager_connection.tankwager_connection.onclose = null;
@@ -2789,8 +2808,6 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
             this.modal.style.zIndex = "9";
             this.modal.style.opacity = "1";
         }
-
-        this.play_button.innerText = "Begin Matchmaking";
 
         this.scoring.classList.remove("selected");
         this.ranked.classList.add("selected");

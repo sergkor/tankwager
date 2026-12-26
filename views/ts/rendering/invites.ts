@@ -16,7 +16,10 @@ interface Invite
 }
 
 const REFRESH_INTERVAL: number = 5_000;
+const RETRY_DELAY: number = 2_000;
 const EXPIRED: string = "This invitation was already accepted, or it has expired.";
+
+const BUSY: string = "Finish or leave your current 1v1 first.";
 
 const show_error = (text: string) =>
     /** @ts-ignore */
@@ -26,6 +29,11 @@ const show_error = (text: string) =>
 export default class InviteMenu
 {
     private readonly list: HTMLDivElement = document.getElementById("invites")! as HTMLDivElement;
+
+    /** Whether a dialog to create or accept an invitation is open. */
+    private asking: boolean = false;
+    /** Whether the waiting connection has been retried since it last opened. */
+    private retried: boolean = false;
 
     public constructor(private readonly client: Client)
     {
@@ -48,6 +56,39 @@ export default class InviteMenu
     {
         /** @ts-ignore */
         return window.teams_state.teams[window.teams_state.team_idx].name;
+    }
+
+    /** Says why there is no inviting or joining during a match. */
+    private refused(): boolean
+    {
+        if (!this.client.tankwager_connection.in_match) return false;
+        show_error(BUSY);
+        return true;
+    }
+
+    /** Shows a dialog which closes if a match is found meanwhile. */
+    private async ask(options: object): Promise<any>
+    {
+        this.asking = true;
+        /** @ts-ignore */
+        const result = await window.Swal.fire(options);
+        this.asking = false;
+        return result;
+    }
+
+    /** Makes room for "Match found!". */
+    public match_found(): void
+    {
+        /** @ts-ignore */
+        if (this.asking) window.Swal.close();
+    }
+
+    /** Checks again after a dialog, and gives up a ranked search. False if a match got there first. */
+    private leave_search(): boolean
+    {
+        if (this.refused()) return false;
+        if (this.client.tankwager_connection.is_searching) this.client.tankwager_elements.abandon_search();
+        return true;
     }
 
     /** Updates the list of public games. */
@@ -76,8 +117,8 @@ export default class InviteMenu
 
     private async create(): Promise<void>
     {
-        /** @ts-ignore */
-        const result = await window.Swal.fire(
+        if (this.refused()) return;
+        const result = await this.ask(
         {
             title: "Invite a player",
             icon: "info",
@@ -87,37 +128,83 @@ export default class InviteMenu
             confirmButtonText: "Create invitation",
             showCancelButton: true
         });
-        if (!result.isConfirmed) return;
+        if (!result.isConfirmed || !this.leave_search()) return;
 
         const response = await post("/invites", { ...this.seat(), listed: Boolean(result.value) }).catch(() => null);
         if (!response?.ok) return show_error(await response?.text() || "Could not create the invitation. Please try again.");
-        await this.wait((await response.json()).id);
+        this.wait((await response.json()).id);
     }
 
     /** Follows an invitation link. Hosts continue to wait, and others can accept. */
     public async open(id: string): Promise<void>
     {
-        const response = await fetch(`${API_URL}/invites/${encodeURIComponent(id)}`, { credentials: "include" }).catch(() => null);
-        const invite: Invite | null = response?.ok ? await response.json() : null;
+        const response = await this.load(id);
+        const invite: Invite | null = response?.ok ? await response.json().catch(() => null) : null;
         if (invite?.mine) return this.wait(invite.id);
+        if (!invite && response?.status !== 404) return this.open_failed(id);
+        if (!invite) return this.expired();
 
-        // The arena loads behind the dialog, in case the player does not accept.
-        window.location.hash = "";
-        this.client.tankwager_elements.reload_servers();
-        if (!invite) return show_error(EXPIRED);
+        this.show_arena();
         await this.offer(invite);
     }
 
-    /** Shows the link until somebody accepts. */
-    private async wait(id: string): Promise<void>
+    private load(id: string): Promise<Response | null>
+    {
+        return fetch(`${API_URL}/invites/${encodeURIComponent(id)}`, { credentials: "include" }).catch(() => null);
+    }
+
+    /** The arena loads behind the dialog, in case the player does not accept. */
+    private show_arena(): void
+    {
+        window.location.hash = "";
+        this.client.tankwager_elements.reload_servers();
+    }
+
+    private expired(): void
+    {
+        this.show_arena();
+        show_error(EXPIRED);
+    }
+
+    /** The invitation may still be there, so its address is kept for another try. */
+    private async open_failed(id: string): Promise<void>
+    {
+        /** @ts-ignore */
+        const result = await window.Swal.fire(
+        {
+            icon: "error",
+            title: "Error",
+            text: "Could not open the invitation. Please try again.",
+            confirmButtonText: "Try again",
+            showCancelButton: true,
+            cancelButtonText: "Play without it",
+            allowOutsideClick: false,
+            allowEscapeKey: false
+        });
+        if (result.isConfirmed) return this.open(id);
+        this.show_arena();
+    }
+
+    /** Connects as the host, and shows the link once connected. */
+    private wait(id: string, retried: boolean = false): void
     {
         const connection = this.client.tankwager_connection;
+        this.retried = retried;
         // Kept in the address, so reloading the page continues to wait.
         window.location.hash = `invite=${id}`;
-        const link = window.location.origin + window.location.pathname + `#invite=${id}`;
         /** @ts-ignore */
         connection.reconnect(`${SERVER_URLS[connection.preferred_region]}/1v1/invite?id=${id}`);
+        connection.tankwager_connection!.addEventListener("open", () =>
+        {
+            this.retried = false;
+            this.show_link(id);
+        });
+    }
 
+    /** Shows the link until somebody accepts. */
+    private async show_link(id: string): Promise<void>
+    {
+        const link = window.location.origin + window.location.pathname + `#invite=${id}`;
         /** @ts-ignore */
         const result = await window.Swal.fire(
         {
@@ -139,19 +226,84 @@ export default class InviteMenu
             allowEscapeKey: false
         });
         // Also closes when a match starts or the connection ends.
+        if (result.dismiss === "cancel") await this.cancel(id);
+    }
+
+    /** Cancels, unless somebody has accepted meanwhile. The connection stays until that is known. */
+    private async cancel(id: string): Promise<void>
+    {
+        const connection = this.client.tankwager_connection;
+        const socket = connection.tankwager_connection!;
+        const response = await post(`/invites/${id}/cancel`, {}).catch(() => null);
+        if (response?.ok) return this.stop_waiting();
+        // Accepted or gone. The connection says which, with a match or by closing.
+        if (response?.status === 404) return;
+
+        if (connection.tankwager_connection !== socket) return;
+        await show_error("Could not cancel the invitation. Please try again.");
+        if (connection.tankwager_connection === socket && socket.readyState === WebSocket.OPEN) await this.show_link(id);
+    }
+
+    /** Leaves the waiting connection, and goes back to the arena. */
+    private stop_waiting(): void
+    {
+        // A retry may have reopened the dialog while the cancel was on its way.
+        /** @ts-ignore */
+        window.Swal.close();
+        const socket = this.client.tankwager_connection.tankwager_connection;
+        if (socket?.url.includes("/1v1/invite"))
+        {
+            socket.onclose = null;
+            socket.close();
+        }
+        this.client.tankwager_elements.disconnect_server.click();
+    }
+
+    /** Retries once, for example after a phone suspended the page, and then asks the host. */
+    public async connection_lost(): Promise<void>
+    {
+        const id = window.location.hash.match(/^#invite=([0-9a-f]+)$/)?.[1];
+        if (!id) return;
+        const connection = this.client.tankwager_connection;
+        const socket = connection.tankwager_connection;
+        const unchanged = () => connection.tankwager_connection === socket && window.location.hash === `#invite=${id}`;
+
+        if (!this.retried)
+        {
+            this.client.tankwager_elements.disconnected_message.innerText = "Connection lost. Reconnecting...";
+            setTimeout(() => { if (unchanged()) this.wait(id, true); }, RETRY_DELAY);
+            return;
+        }
+
+        const response = await this.load(id);
+        if (!unchanged()) return;
+        if (response?.status === 404) return this.expired();
+
+        /** @ts-ignore */
+        const result = await window.Swal.fire(
+        {
+            icon: "warning",
+            title: "Connection lost",
+            text: "The connection to your invitation was lost.",
+            confirmButtonText: "Reconnect",
+            showCancelButton: true,
+            cancelButtonText: "Cancel invitation",
+            allowOutsideClick: false,
+            allowEscapeKey: false
+        });
+        if (result.isConfirmed) return this.wait(id, true);
         if (result.dismiss !== "cancel") return;
 
-        if (connection.tankwager_connection) connection.tankwager_connection.onclose = null;
+        // If this does not reach the server, the invitation expires by itself.
         await post(`/invites/${id}/cancel`, {}).catch(() => {});
-        connection.tankwager_connection?.close();
-        this.client.tankwager_elements.disconnect_server.click();
+        this.stop_waiting();
     }
 
     private async offer(invite: Invite): Promise<void>
     {
+        if (this.refused()) return;
         const elo = invite.host_elo === null ? "" : ` (${invite.host_elo} ELO)`;
-        /** @ts-ignore */
-        const result = await window.Swal.fire(
+        const result = await this.ask(
         {
             title: "1v1 invitation",
             icon: "info",
@@ -159,7 +311,7 @@ export default class InviteMenu
             confirmButtonText: "Accept",
             showCancelButton: true
         });
-        if (!result.isConfirmed) return;
+        if (!result.isConfirmed || !this.leave_search()) return;
 
         const response = await post(`/invites/${encodeURIComponent(invite.id)}/accept`, this.seat()).catch(() => null);
         if (!response?.ok) return show_error(await response?.text() || "Could not accept the invitation. Please try again.");
