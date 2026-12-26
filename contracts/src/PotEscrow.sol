@@ -222,6 +222,71 @@ contract PotEscrow is EIP712, Ownable2Step, Pausable, ReentrancyGuard {
         _pay(id, msg.sender, deposit);
     }
 
+    /// @notice Finishes an Active match with a signed result. Anyone can call it, even while paused.
+    /// @dev Still works after the refund deadline, until a player takes the refund.
+    /// @param id Match to settle.
+    /// @param winner The host, the opponent, or the zero address for a draw, which returns both risks without a fee.
+    /// @param signature EIP-712 signature of `Result(id, winner)` by `signer`.
+    function settle(bytes32 id, address winner, bytes calldata signature) external nonReentrant {
+        Match storage m = _matches[id];
+        _requireStatus(id, m.status, Status.Active);
+
+        address host = m.host;
+        address opponent = m.opponent;
+        // Checked besides the signature, so a stolen signer key cannot pay an outside address.
+        if (winner != address(0) && winner != host && winner != opponent) revert InvalidWinner(id, winner);
+        _checkSignature(hashResult(id, winner), signature);
+
+        uint256 hostRisk = m.hostRisk;
+        uint256 opponentRisk = m.opponentRisk;
+        m.status = Status.Settled;
+
+        if (winner == address(0)) {
+            emit MatchSettled(id, address(0), 0, 0);
+            _credit(id, host, hostRisk);
+            _credit(id, opponent, opponentRisk);
+        } else {
+            (uint256 winnerRisk, uint256 loserRisk) =
+                winner == host ? (hostRisk, opponentRisk) : (opponentRisk, hostRisk);
+            uint256 fee = loserRisk * FEE_BPS / Odds.BPS;
+            uint256 prize = loserRisk - fee;
+            emit MatchSettled(id, winner, prize, fee);
+            _credit(id, winner, winnerRisk + prize);
+            _pay(id, collector, fee);
+        }
+    }
+
+    /// @notice Returns both risks of an Active match that was not settled in time. Works while paused.
+    /// @param id Match to refund. The caller must be one of its players.
+    function refundExpired(bytes32 id) external nonReentrant {
+        Match storage m = _matches[id];
+        _requireStatus(id, m.status, Status.Active);
+
+        address host = m.host;
+        address opponent = m.opponent;
+        if (msg.sender != host && msg.sender != opponent) revert NotPlayer(id, msg.sender);
+        if (block.timestamp < m.refundableAt) revert NotExpired(id, m.refundableAt);
+
+        m.status = Status.Cancelled;
+        emit MatchExpired(id, msg.sender);
+
+        _credit(id, host, m.hostRisk);
+        _credit(id, opponent, m.opponentRisk);
+    }
+
+    /// @notice Sends the caller their whole balance. Works while paused.
+    /// @dev Reverts while the token refuses to pay the caller, which keeps the balance.
+    function claim() external nonReentrant {
+        uint256 amount = balances[msg.sender];
+        if (amount == 0) revert NothingToClaim(msg.sender);
+
+        balances[msg.sender] = 0;
+        totalBalance -= amount;
+        emit Claimed(msg.sender, amount);
+
+        usdc.safeTransfer(msg.sender, amount);
+    }
+
     // ------------------------------------------------------------------ Views
 
     /// @notice Returns a match. Its status is None if the id was never used.
