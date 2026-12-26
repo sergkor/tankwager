@@ -5,6 +5,7 @@ use crate::{
         session,
     },
     game::entity::components::entity_identity::TankCategories,
+    pots,
     utils::config::PRODUCTION,
 };
 use futures_util::{
@@ -116,6 +117,7 @@ impl DatabaseContext
         ensure_unique_names(&mut conn).expect("Could not make player names unique.");
         account::ensure_table(&pool).expect("Could not ensure the ACCOUNTS table exists.");
         session::ensure_table(&pool).expect("Could not ensure the SESSIONS table exists.");
+        pots::store::ensure_tables(&pool).expect("Could not ensure the POT tables exist.");
 
         DatabaseContext {
             pool,

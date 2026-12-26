@@ -144,6 +144,12 @@ use crate::{
     },
     invites,
     physics::vec2::Vec2,
+    pots::{
+        self,
+        routes::PotsExtension,
+        settler::Settler,
+        Pots,
+    },
     randf,
     randstr,
     seconds_to_ticks,
@@ -588,6 +594,18 @@ impl Server
             game_servers,
         }));
 
+        let settler_url = optional_setting(&settings, "SETTLER_URL");
+        let settler_secret = optional_setting(&settings, "SETTLER_SECRET");
+        let pots: PotsExtension = match (settler_url, settler_secret) {
+            (Some(url), Some(secret)) => {
+                let settler = Settler::new(url, secret);
+                let pots = Pots::start(auth.pool.clone(), settler, server.clone()).await;
+                Some(pots.expect("Could not recover the pot games."))
+            }
+            (None, None) => None,
+            _ => panic!("Set both SETTLER_URL and SETTLER_SECRET in tokens.txt, or neither."),
+        };
+
         let other_other_server_clone = server.clone();
         let other_server_clone = server.clone();
         let server_clone = server.clone();
@@ -596,7 +614,7 @@ impl Server
         let server_state: (Arc<AsyncMutex<Server>>, Arc<Mutex<Vec<ServerInfo>>>) =
             (server.clone(), servers.clone());
 
-        tokio::task::spawn(async {
+        tokio::task::spawn(async move {
             #[derive(serde::Serialize, serde::Deserialize)]
             pub struct RegistrationInfo
             {
@@ -803,7 +821,9 @@ impl Server
                 }))              
                 .merge(auth::routes::router())
                 .merge(invites::routes::router())
+                .merge(pots::routes::router())
                 .layer(Extension(invites::routes::Invites::default()))
+                .layer(Extension(pots))
                 .layer(Extension(server_state.0.clone()))
                 .layer(axum::middleware::from_fn(require_origin))
                 .layer(Extension(auth))

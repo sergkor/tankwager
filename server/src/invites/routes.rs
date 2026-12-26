@@ -101,8 +101,8 @@ const MAX_GAMES_PER_ADDRESS: usize = 5;
 /// Otherwise a script could accept every public invitation and leave each host alone in a game.
 const MAX_ACCEPTED_PER_ADDRESS: usize = 3;
 
-type Refusal = (StatusCode, &'static str);
-const FAILED: &str = "Something went wrong. Please try again.";
+pub type Refusal = (StatusCode, &'static str);
+pub const FAILED: &str = "Something went wrong. Please try again.";
 
 #[derive(serde::Deserialize)]
 struct TankChoice
@@ -112,9 +112,10 @@ struct TankChoice
 }
 
 #[derive(serde::Deserialize)]
-struct SeatRequest
+pub struct SeatRequest
 {
     /// Used only by players without a registered name.
+    #[serde(default)]
     name: String,
     tanks: Vec<TankChoice>,
 }
@@ -179,7 +180,11 @@ fn typed_name(name: &str) -> String
 }
 
 /// Checks the chosen tanks and loads the player's name and ELO.
-async fn take_seat(auth: &Arc<AuthState>, uid: &str, request: SeatRequest) -> Result<Seat, Refusal>
+pub async fn take_seat(
+    auth: &Arc<AuthState>,
+    uid: &str,
+    request: SeatRequest,
+) -> Result<Seat, Refusal>
 {
     let tanks: Option<Vec<TankInfo>> = request
         .tanks
@@ -355,7 +360,7 @@ async fn wait(
 }
 
 /// Keeps the host's connection open until somebody accepts, or the host leaves or cancels.
-async fn hold(socket: WebSocket, mut games: UnboundedReceiver<String>)
+pub async fn hold(socket: WebSocket, mut games: UnboundedReceiver<String>)
 {
     let (mut sender, mut incoming) = socket.split();
     let mut ping = tokio::time::interval(PING_INTERVAL);

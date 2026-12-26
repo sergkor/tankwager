@@ -24,6 +24,7 @@ mod connection;
 mod game;
 mod invites;
 mod physics;
+mod pots;
 mod server;
 mod utils;
 
