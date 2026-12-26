@@ -22,6 +22,8 @@ pub mod routes;
 
 /// How long an invitation stays open after its host leaves.
 const LIFETIME: Duration = Duration::from_secs(10 * 60);
+/// How long a host can still enter a game whose start they missed.
+const GAME_LIFETIME: Duration = Duration::from_secs(90);
 /// Guests can create any number of identities, so addresses are limited too.
 const MAX_PER_ADDRESS: usize = 5;
 const MAX_INVITES: usize = 10_000;
@@ -74,7 +76,7 @@ impl Invite
 }
 
 /// What players may know about an invitation.
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct InviteView
 {
     pub id: String,
@@ -83,6 +85,16 @@ pub struct InviteView
     pub listed: bool,
     pub mine: bool,
     pub host_online: bool,
+}
+
+/// Kept because the host's connection may have died before the server could tell them.
+struct StartedGame
+{
+    host_uid: String,
+    game_id: String,
+    /// What the host saw before.
+    view: InviteView,
+    since: Instant,
 }
 
 pub struct Accepted
@@ -104,6 +116,8 @@ pub enum AcceptError
 pub struct InviteStore
 {
     invites: HashMap<String, Invite>,
+    /// The games of accepted invitations, by invitation ID.
+    started: HashMap<String, StartedGame>,
 }
 
 impl InviteStore
@@ -117,6 +131,13 @@ impl InviteStore
             }
             now.duration_since(invite.last_seen) < LIFETIME
         });
+        self.started.retain(|_, game| now.duration_since(game.since) < GAME_LIFETIME);
+    }
+
+    /// The game an accepted invitation led to. Only its host may know.
+    fn started_game(&self, id: &str, uid: &str) -> Option<&StartedGame>
+    {
+        self.started.get(id).filter(|game| game.host_uid == uid)
     }
 
     /// Opens an invitation and returns its ID. Replaces the host's previous one.
@@ -140,10 +161,15 @@ impl InviteStore
         Some(id)
     }
 
+    /// Hosts also see an invitation that was just accepted, so that they wait on it again and get
+    /// the game.
     pub fn view(&mut self, id: &str, uid: Option<&str>, now: Instant) -> Option<InviteView>
     {
         self.remove_expired(now);
-        self.invites.get(id).map(|invite| invite.view(id, uid))
+        if let Some(invite) = self.invites.get(id) {
+            return Some(invite.view(id, uid));
+        }
+        self.started_game(id, uid?).map(|game| game.view.clone())
     }
 
     /// The address an invitation was opened from.
@@ -164,12 +190,17 @@ impl InviteStore
             .collect()
     }
 
-    /// Marks the host as waiting. The receiver gets the game server ID when somebody accepts.
+    /// Marks the host as waiting. The receiver gets the game server ID when somebody accepts, or
+    /// at once if somebody just did.
     pub fn wait(&mut self, id: &str, uid: &str, now: Instant) -> Option<UnboundedReceiver<String>>
     {
         self.remove_expired(now);
-        let invite = self.invites.get_mut(id).filter(|invite| invite.host_uid() == uid)?;
         let (notify, games) = unbounded_channel();
+        if let Some(game) = self.started_game(id, uid) {
+            notify.send(game.game_id.clone()).ok()?;
+            return Some(games);
+        }
+        let invite = self.invites.get_mut(id).filter(|invite| invite.host_uid() == uid)?;
         invite.notify = Some(notify);
         invite.last_seen = now;
         Some(games)
@@ -183,8 +214,14 @@ impl InviteStore
         }
     }
 
-    /// Takes the invitation, so only one opponent can get the seat.
-    pub fn accept(&mut self, id: &str, uid: &str, now: Instant) -> Result<Accepted, AcceptError>
+    /// Takes the invitation for a new game, so only one opponent can get the seat.
+    pub fn accept(
+        &mut self,
+        id: &str,
+        uid: &str,
+        game_id: &str,
+        now: Instant,
+    ) -> Result<Accepted, AcceptError>
     {
         self.remove_expired(now);
         let invite = self.invites.get(id).ok_or(AcceptError::NotFound)?;
@@ -196,7 +233,11 @@ impl InviteStore
         }
 
         let invite = self.invites.remove(id).ok_or(AcceptError::NotFound)?;
+        let host_uid = invite.host_uid().to_string();
+        let view = invite.view(id, Some(&host_uid));
         let notify = invite.notify.ok_or(AcceptError::HostAway)?;
+        let game = StartedGame { host_uid, game_id: game_id.to_string(), view, since: now };
+        self.started.insert(id.to_string(), game);
         Ok(Accepted { host: invite.host, notify })
     }
 
@@ -229,15 +270,15 @@ mod tests
     {
         let (mut store, now) = (InviteStore::default(), Instant::now());
         let id = create(&mut store, "host", true, now);
-        assert_eq!(store.accept(&id, "a", now).err(), Some(AcceptError::HostAway));
+        assert_eq!(store.accept(&id, "a", "game", now).err(), Some(AcceptError::HostAway));
 
         let mut games = store.wait(&id, "host", now).unwrap();
-        assert_eq!(store.accept(&id, "host", now).err(), Some(AcceptError::OwnInvite));
-        let accepted = store.accept(&id, "a", now).ok().unwrap();
+        assert_eq!(store.accept(&id, "host", "game", now).err(), Some(AcceptError::OwnInvite));
+        let accepted = store.accept(&id, "a", "game", now).ok().unwrap();
         assert_eq!(accepted.host.player.user_data.id, "host");
         accepted.notify.send("game".to_string()).unwrap();
         assert_eq!(games.try_recv().unwrap(), "game");
-        assert_eq!(store.accept(&id, "b", now).err(), Some(AcceptError::NotFound));
+        assert_eq!(store.accept(&id, "b", "game", now).err(), Some(AcceptError::NotFound));
     }
 
     #[test]
@@ -350,5 +391,34 @@ mod tests
         assert!(store.create(seat("guest:x"), false, "ip".to_string(), now).is_none());
         // Replacing an invitation does not count twice.
         assert!(store.create(seat("guest:0"), false, "ip".to_string(), now).is_some());
+    }
+
+    #[test]
+    fn a_host_who_missed_the_accept_still_gets_the_game()
+    {
+        let (mut store, now) = (InviteStore::default(), Instant::now());
+        let id = create(&mut store, "host", true, now);
+        // The server has not noticed yet that this connection is dead.
+        let _dead = store.wait(&id, "host", now).unwrap();
+        store.accept(&id, "a", "game", now).ok().unwrap();
+
+        let almost = now + GAME_LIFETIME - Duration::from_secs(1);
+        let view = store.view(&id, Some("host"), almost).unwrap();
+        assert!(view.mine);
+        let mut games = store.wait(&id, "host", almost).unwrap();
+        assert_eq!(games.try_recv().unwrap(), "game");
+
+        // To everybody else, the invitation is gone.
+        for uid in ["a", "b"] {
+            assert!(store.wait(&id, uid, almost).is_none());
+            assert!(store.view(&id, Some(uid), almost).is_none());
+        }
+        assert!(store.view(&id, None, almost).is_none());
+        assert_eq!(store.accept(&id, "b", "other", almost).err(), Some(AcceptError::NotFound));
+        assert!(store.open_games(None, almost).is_empty());
+
+        assert!(store.wait(&id, "host", now + GAME_LIFETIME).is_none());
+        assert!(store.view(&id, Some("host"), now + GAME_LIFETIME).is_none());
+        assert!(store.started.is_empty());
     }
 }

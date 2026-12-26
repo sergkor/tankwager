@@ -758,6 +758,12 @@ describe("wallet login", { concurrency: 3 }, () =>
         await host.page.click(".swal2-cancel");
         await host.page.getByText("Match found!").waitFor();
         assert.match(host.page.url(), /ranked=true&rated=false/);
+
+        // A host whose page was suspended returns to the invitation's address, and still gets the match.
+        await host.page.goto(link);
+        await host.page.reload();
+        await host.page.getByText("Match found!").waitFor();
+        assert.match(host.page.url(), /ranked=true&rated=false/);
         assert.deepEqual([...host.log.errors, ...guest.log.errors], []);
         for (const { context } of [host, guest]) await context.close();
     });

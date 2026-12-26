@@ -301,7 +301,8 @@ async fn accept(
         }
     }
 
-    let accepted = invites.accept(&id, &player.uid, Instant::now());
+    let game_id = randstr!(16);
+    let accepted = invites.accept(&id, &player.uid, &game_id, Instant::now());
     let accepted = accepted.map_err(|e| match e {
         AcceptError::NotFound => (
             StatusCode::NOT_FOUND,
@@ -314,12 +315,12 @@ async fn accept(
         ),
     })?;
 
-    let game_id = randstr!(16);
     let mut game_server = match_server([accepted.host.player, opponent.player], false);
     game_server.host_ip = host_ip;
     game_server.opponent_ip = opponent_ip;
     full_server.game_servers.insert(game_id.clone(), game_server);
-    // If the host left at this very moment, the opponent wins by default, as in ranked games.
+    // If the host is gone, they can still get the game ID by waiting again soon. If they do not
+    // return, the opponent wins by default, as in ranked games.
     let _ = accepted.notify.send(game_id.clone());
     Ok(with_cookie(player.cookie, Json(GameResponse { game_id })))
 }
@@ -424,7 +425,17 @@ mod tests
         Value,
     };
     use std::collections::HashMap;
-    use tokio::sync::mpsc::error::TryRecvError;
+    use tokio::{
+        io::{
+            AsyncReadExt,
+            AsyncWriteExt,
+        },
+        net::{
+            TcpListener,
+            TcpStream,
+        },
+        sync::mpsc::error::TryRecvError,
+    };
     use tower::ServiceExt;
 
     #[derive(Clone)]
@@ -707,5 +718,77 @@ mod tests
         let (status, _, game) = send(&elsewhere, "POST", &accept, "", seat("b")).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(json!(games.try_recv().unwrap()), game["game_id"]);
+    }
+
+    /// Opens the waiting WebSocket over a real connection. Returns the HTTP status, and the close
+    /// code and reason if it was accepted.
+    async fn open_waiting(address: SocketAddr, id: &str, cookie: &str) -> (u16, Option<(u16, String)>)
+    {
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        let request = format!(
+            "GET /1v1/invite?id={id} HTTP/1.1\r\nHost: localhost\r\nCookie: {cookie}\r\n\
+            Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+            Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(stream.read_u8().await.unwrap());
+        }
+        let status = String::from_utf8(head).unwrap()[9..12].parse().unwrap();
+        if status != 101 {
+            return (status, None);
+        }
+        // The server's frames are short and unmasked: a type, a length and the content.
+        loop {
+            let kind = stream.read_u8().await.unwrap();
+            let mut content = vec![0; stream.read_u8().await.unwrap() as usize];
+            stream.read_exact(&mut content).await.unwrap();
+            if kind == 0x88 {
+                let code = u16::from_be_bytes([content[0], content[1]]);
+                return (status, Some((code, String::from_utf8(content.split_off(2)).unwrap())));
+            }
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs the local MySQL container"]
+    async fn a_returning_host_is_sent_to_the_game()
+    {
+        let app = app();
+        let (_, host_cookie, invite) = send(&app, "POST", "/invites", "", seat("host")).await;
+        let id = invite["id"].as_str().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("cookie", host_cookie.parse().unwrap());
+        let host_uid = guest::id_from(&headers).unwrap();
+        // The server still believes in this connection.
+        let _dead = app.invites.lock().unwrap().wait(id, &host_uid, Instant::now()).unwrap();
+
+        let path = format!("/invites/{id}");
+        let (status, guest_cookie, game) =
+            send(&app, "POST", &format!("{path}/accept"), "", seat("a")).await;
+        assert_eq!(status, StatusCode::OK);
+        let game_id = game["game_id"].as_str().unwrap().to_string();
+
+        // The page asks for the invitation first, for example after a reload.
+        let (status, _, view) = send(&app, "GET", &path, &host_cookie, json!({})).await;
+        assert_eq!((status, &view["mine"]), (StatusCode::OK, &json!(true)));
+        assert!(!view.to_string().contains(&game_id));
+        let (status, ..) = send(&app, "GET", &path, &guest_cookie, json!({})).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = app.router.clone();
+        let serving = tokio::spawn(async move { axum::serve(listener, router).await });
+        let limit = Duration::from_secs(5);
+        let host = tokio::time::timeout(limit, open_waiting(address, id, &host_cookie)).await;
+        assert_eq!(host.unwrap(), (101, Some((MATCH_FOUND, game_id))));
+        for cookie in [guest_cookie.as_str(), ""] {
+            let other = tokio::time::timeout(limit, open_waiting(address, id, cookie)).await;
+            assert_eq!(other.unwrap(), (404, None));
+        }
+        serving.abort();
     }
 }
