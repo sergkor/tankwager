@@ -13,6 +13,7 @@ import Colour from "../utils/color";
 import { TANK_DEFS } from "../const/tankdefs";
 import SwiftStream from "../connection/stream";
 import InviteMenu from "./invites";
+import PotMenu from "./pots";
 import { constrain, normalise_angle, sleep } from "../utils/functions";
 
 /** A representation of the HTML elements created. */
@@ -172,11 +173,14 @@ export default class Elements
     public readonly client: Client;
     /** The invitations to free 1v1 games. */
     public readonly invites: InviteMenu;
+    /** The 1v1 games for USDC. */
+    public readonly pots: PotMenu;
 
     public constructor(client: Client)
     {
         this.client = client;
         this.invites = new InviteMenu(this.client);
+        this.pots = new PotMenu(this.client, this.invites);
 
         document.getElementById("notice")!.style.display = localStorage.notice === undefined ? "block" : "none";
         document.getElementById("notice-close")!.addEventListener("click", () =>
@@ -2281,6 +2285,14 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
                     return;
                 }
 
+                const pot = window.location.hash.match(/^#pot=(0x[0-9a-f]{64})$/);
+                if (pot)
+                {
+                    clearInterval(interval);
+                    this.pots.open(pot[1]);
+                    return;
+                }
+
                 const id = window.location.hash.slice(1).split("?")[0];
 
                 const span = document.createElement("span");
@@ -2818,6 +2830,13 @@ net_replace_color 17 0xC0C0C0	Fallen Bosses, Sleeping Arena Closers
         this.menu_scoring.style.display = "none";
         this.menu_1v1.style.display = "block";
 
+        this.refresh_games();
+    }
+
+    /** Updates both lists of open 1v1 games. */
+    public refresh_games(): void
+    {
         this.invites.refresh();
+        this.pots.refresh();
     }
 };

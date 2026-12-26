@@ -567,7 +567,7 @@ li::before
     color: #D36827 !important;
 }
 
-#invite-bar, .invite-entry
+#invite-bar, #pot-bar, .invite-entry
 {
     display: flex;
     justify-content: space-around;
@@ -576,19 +576,31 @@ li::before
     margin-bottom: 5px;
 }
 
-#invites
+#open-games
 {
     max-height: 120px;
     overflow-y: auto;
 }
 
-#invite-player, .invite-entry button
+#invite-player, #pot-bar button, .invite-entry button
 {
     background-color: #42F15C;
     border-radius: 5px;
     font-size: 16px;
     padding: 8px 16px;
     border: 3px solid rgba(0, 0, 0, 0.3);
+}
+
+#pot-bar button, .pot-entry button
+{
+    background-color: #2E8BFF;
+}
+
+.pot-listed
+{
+    display: block;
+    margin-top: 1em;
+    cursor: pointer;
 }
 
 /* Phones held sideways: the invitations would otherwise push the menu off the screen. */
@@ -599,7 +611,7 @@ li::before
         transform: translate(-50%, -50%) scale(0.75);
     }
 
-    #invites
+    #open-games
     {
         max-height: 48px;
     }

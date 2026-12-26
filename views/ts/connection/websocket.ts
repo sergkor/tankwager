@@ -82,6 +82,12 @@ export default class WebSocketManager
         return this.client.tankwager_elements.get_query_variable(window.location.hash.split("?")[1], "rated") != "false";
     }
 
+    /** The ID of the game for USDC that is being played, or null for other games. */
+    public get pot_id(): string | null
+    {
+        return this.client.tankwager_elements.get_query_variable(window.location.hash.split("?")[1], "pot") || null;
+    }
+
     /** Whether matchmaking is looking for an opponent. */
     public get is_searching()
     {
@@ -224,14 +230,16 @@ export default class WebSocketManager
     public on_close(event: CloseEvent, unexpected = true): void
     {
         const is_invite = this.tankwager_connection?.url.includes("/1v1/invite");
+        const waiting_pot = this.tankwager_connection?.url.match(/\/1v1\/pot\?id=(\w+)$/)?.[1];
         // Closes the host's waiting dialog, whatever the reason.
         /** @ts-ignore */
-        if (is_invite) window.Swal.close();
+        if (is_invite || waiting_pot) window.Swal.close();
 
-        if (event.code === 4069) this.enter_match(event.reason, !is_invite);
+        if (event.code === 4069) this.enter_match(event.reason, !is_invite, waiting_pot);
         else if (unexpected)
         {
             if (this.should_reconnect) {
+                if (this.pot_id) this.client.tankwager_elements.pots.game_over(this.pot_id);
                 // A finished 1v1 is gone, so its address is not tried again.
                 if (this.is_ranked) window.location.hash = "";
                 this.client.tankwager_elements.reload_servers();
@@ -242,6 +250,7 @@ export default class WebSocketManager
             this.notify_disconnected(event.reason || "Connection closed.");
             // 4000 means the invitation is gone. Anything else may only be a dropped connection.
             if (is_invite && event.code !== 4000) this.client.tankwager_elements.invites.connection_lost();
+            if (waiting_pot && event.code !== 4000) this.client.tankwager_elements.pots.connection_lost(waiting_pot);
         }
 
         // this.tankwager_connection?.close();
@@ -250,8 +259,8 @@ export default class WebSocketManager
         // this.notify_failed();
     };
 
-    /** Joins the game server of a 1v1. */
-    public enter_match(id: string, rated: boolean): void
+    /** Joins the game server of a 1v1. `pot` is the ID of a game for USDC. */
+    public enter_match(id: string, rated: boolean, pot?: string): void
     {
         const elements = this.client.tankwager_elements;
         elements.invites.match_found();
@@ -266,7 +275,7 @@ export default class WebSocketManager
         elements.ranked.classList.add("selected");
         if (!elements.textbox.value) elements.textbox.value = session.current_user()?.name || "Guest";
 
-        window.location.hash = `${id}?region=${this.preferred_region}&ranked=true&rated=${rated ? "true" : "false"}`; // The production build can turn a boolean into 0 or 1.
+        window.location.hash = `${id}?region=${this.preferred_region}&ranked=true&rated=${rated ? "true" : "false"}${pot ? `&pot=${pot}` : ""}`; // The production build can turn a boolean into 0 or 1.
         this.reconnect(`${SERVER_URLS[this.preferred_region]}/scoring?id=${id}`);
     }
 

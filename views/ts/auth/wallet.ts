@@ -1,7 +1,7 @@
 import session, { post } from "./session";
 
-/** The part of an EIP-1193 wallet that login uses. */
-interface WalletProvider
+/** The part of an EIP-1193 wallet that the game uses. */
+export interface WalletProvider
 {
     request(args: { method: string, params?: unknown[] }): Promise<any>;
 }
@@ -16,7 +16,7 @@ interface AnnouncedWallet
 /** "0x" and 65 bytes. Smart contract wallets return other lengths. */
 const SIGNATURE_LENGTH: number = 132;
 /** The EIP-1193 error code for a request the player declined. */
-const REJECTED: number = 4001;
+export const REJECTED: number = 4001;
 
 const wallets: Map<string, AnnouncedWallet> = new Map();
 
@@ -26,8 +26,21 @@ window.addEventListener("eip6963:announceProvider", (event: any) =>
 });
 window.dispatchEvent(new Event("eip6963:requestProvider"));
 
+/** The wallet that already shares an address with this page. Never asks the player. */
+export async function provider_of(address: string): Promise<WalletProvider | null>
+{
+    /** @ts-ignore */
+    const providers: WalletProvider[] = [...[...wallets.values()].map(wallet => wallet.provider), window.ethereum].filter(Boolean);
+    for (const provider of providers)
+    {
+        const accounts: string[] = await provider.request({ method: "eth_accounts" }).catch(() => []);
+        if (accounts.some(account => account.toLowerCase() === address)) return provider;
+    }
+    return null;
+}
+
 /** Lets the player pick a wallet if they have several. Returns null if they cancel. */
-async function choose_provider(): Promise<WalletProvider | null>
+export async function choose_provider(): Promise<WalletProvider | null>
 {
     const announced = [...wallets.values()];
     if (announced.length === 0)

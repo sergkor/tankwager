@@ -43,7 +43,7 @@ export default class InviteMenu
         setInterval(() =>
         {
             const { container, menu_1v1 } = this.client.tankwager_elements;
-            if (container.classList.contains("show") && menu_1v1.style.display === "block") this.refresh();
+            if (container.classList.contains("show") && menu_1v1.style.display === "block") this.client.tankwager_elements.refresh_games();
         }, REFRESH_INTERVAL);
     }
 
@@ -54,14 +54,14 @@ export default class InviteMenu
         return { name: textbox.value || session.current_user()?.name || "Guest", tanks: this.client.tankwager_elements.current_tanks() };
     }
 
-    private team_name(): string
+    public team_name(): string
     {
         /** @ts-ignore */
         return window.teams_state.teams[window.teams_state.team_idx].name;
     }
 
     /** Says why there is no inviting or joining during a match. */
-    private refused(): boolean
+    public refused(): boolean
     {
         if (!this.client.tankwager_connection.in_match) return false;
         show_error(BUSY);
@@ -69,7 +69,7 @@ export default class InviteMenu
     }
 
     /** Shows a dialog which closes if a match is found meanwhile. */
-    private async ask(options: object): Promise<any>
+    public async ask(options: object): Promise<any>
     {
         this.asking = true;
         /** @ts-ignore */
@@ -86,7 +86,7 @@ export default class InviteMenu
     }
 
     /** Checks again after a dialog, and leaves a finished match or a ranked search. False during a match. */
-    private leave_search(): boolean
+    public leave_search(): boolean
     {
         if (this.refused()) return false;
         const elements = this.client.tankwager_elements;
@@ -97,10 +97,10 @@ export default class InviteMenu
     }
 
     /** Reports a failed create or accept. Leaving a match or a search may have left no connection. */
-    private failed(text: string): void
+    public async failed(text: string): Promise<void>
     {
         if (!this.client.tankwager_connection.tankwager_connection) this.client.tankwager_elements.disconnect_server.click();
-        show_error(text);
+        await show_error(text);
     }
 
     /** Updates the list of public games. */

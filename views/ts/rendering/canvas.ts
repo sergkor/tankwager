@@ -848,6 +848,8 @@ export default class Canvas
         else if (notification.message === "Arena closed: No players may join.")
         {
             this.client.tankwager_connection.should_reconnect = true;
+            // These games can also end without a sixth win.
+            if (this.client.tankwager_connection.pot_id) this.client.tankwager_connection.match_over = true;
         }
         else if (notification.message.includes("You are now a")) {
             const type = notification.message.split("You are now a ")[1].split(".")[0];
