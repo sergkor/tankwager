@@ -1,0 +1,20 @@
+{
+  "name": "tankwager-settler",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/settler/src/main.js",
+    "test": "forge build --root ../contracts && tsc && node --test dist/settler/src/config.test.js dist/settler/src/settler.test.js"
+  },
+  "dependencies": {
+    "viem": "2.58.15"
+  },
+  "devDependencies": {
+    "@types/node": "^20.9.0",
+    "typescript": "~5.9.0"
+  }
+}
